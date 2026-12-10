@@ -1,0 +1,6 @@
+{
+  "name": "Smart TV Browser by YV",
+  "description": "Native Android TV browser with D-pad navigation, virtual mouse cursor, ad & popup blocker, selectable search engines, and local bookmarks & history.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
