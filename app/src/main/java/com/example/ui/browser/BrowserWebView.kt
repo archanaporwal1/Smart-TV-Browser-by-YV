@@ -216,7 +216,6 @@ fun MultiTabWebViewStage(
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = !tab.isIncognito
-                databaseEnabled = !tab.isIncognito
                 useWideViewPort = true
                 loadWithOverviewMode = true
                 builtInZoomControls = true
