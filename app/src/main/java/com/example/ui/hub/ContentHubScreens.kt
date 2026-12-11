@@ -1,6 +1,5 @@
 package com.example.ui.hub
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +37,8 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -47,22 +51,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.foundation.lazy.grid.TvGridCells
-import androidx.tv.foundation.lazy.grid.TvLazyVerticalGrid
-import androidx.tv.foundation.lazy.grid.items
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Glow
-import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
-import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.example.data.local.DownloadRecordEntity
 import com.example.data.local.QuicklinkEntity
@@ -73,7 +61,12 @@ import com.example.data.model.SmartOmniboxResolver
 import com.example.data.model.VideoCategory
 import com.example.data.model.VideoFeedItem
 import com.example.ui.BrowserUiState
+import com.example.ui.components.TvClickButton
+import com.example.ui.components.TvClickCard
+import com.example.ui.components.TvClickIconButton
+import com.example.ui.components.TvClickSurface
 import com.example.ui.components.VoiceSmartOmnibox
+import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldShield
@@ -86,7 +79,6 @@ import com.example.ui.theme.TheaterSurface
 import com.example.ui.theme.TheaterSurfaceElevated
 import com.example.ui.theme.TheaterVoid
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun ContentHubStage(
     uiState: BrowserUiState,
@@ -131,19 +123,15 @@ fun ContentHubStage(
                 modifier = Modifier.weight(1f)
             )
 
-            Surface(
+            TvClickSurface(
                 onClick = onOpenTabSwitcher,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CrispWhite,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid
-                ),
-                border = ClickableSurfaceDefaults.border(
-                    border = Border(BorderStroke(1.dp, SubtleBorder)),
-                    focusedBorder = Border(BorderStroke(2.5.dp, CrispWhite))
-                ),
+                shape = RoundedCornerShape(12.dp),
+                containerColor = TheaterSurfaceElevated,
+                contentColor = CrispWhite,
+                focusedContainerColor = ElectricCyan,
+                focusedContentColor = TheaterVoid,
+                borderColor = SubtleBorder,
+                focusedBorderColor = CrispWhite,
                 modifier = Modifier
                     .height(52.dp)
                     .testTag("hub_tabs_button")
@@ -206,7 +194,8 @@ fun ContentHubStage(
             HubSection.VIDEOS -> VideosHubFeed(
                 uiState = uiState,
                 onSelectCategory = onSelectVideoCategory,
-                onPlayVideo = onPlayVideo
+                onPlayVideo = onPlayVideo,
+                onOpenUrl = onOpenUrl
             )
             HubSection.NEWS -> NewsHubFeed(
                 uiState = uiState,
@@ -230,7 +219,6 @@ fun ContentHubStage(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun HomeHubFeed(
     uiState: BrowserUiState,
@@ -269,14 +257,13 @@ private fun HomeHubFeed(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
+                        TvClickButton(
                             onClick = { onOpenUrl("https://news.yourview.in") },
-                            colors = ButtonDefaults.colors(
-                                containerColor = GoldAccent.copy(alpha = 0.2f),
-                                contentColor = GoldAccent,
-                                focusedContainerColor = GoldAccent,
-                                focusedContentColor = TheaterVoid
-                            ),
+                            containerColor = GoldAccent.copy(alpha = 0.2f),
+                            contentColor = GoldAccent,
+                            focusedContainerColor = GoldAccent,
+                            focusedContentColor = TheaterVoid,
+                            borderColor = GoldAccent.copy(alpha = 0.55f),
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("hero_yourview_news_btn")
@@ -297,27 +284,27 @@ private fun HomeHubFeed(
             ) {
                 Text("Quicklinks", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    TvClickButton(
                         onClick = onOpenBookmarks,
-                        colors = ButtonDefaults.colors(
-                            containerColor = TheaterSurfaceElevated,
-                            contentColor = CrispWhite,
-                            focusedContainerColor = ElectricCyan,
-                            focusedContentColor = TheaterVoid
-                        ),
-                        modifier = Modifier.height(48.dp)
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = CrispWhite,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("home_bookmarks_btn")
                     ) {
                         Text("Bookmarks (${uiState.bookmarks.size})", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Button(
+                    TvClickButton(
                         onClick = onOpenAddQuicklink,
-                        colors = ButtonDefaults.colors(
-                            containerColor = TheaterSurfaceElevated,
-                            contentColor = GoldAccent,
-                            focusedContainerColor = ElectricCyan,
-                            focusedContentColor = TheaterVoid
-                        ),
-                        modifier = Modifier.height(48.dp)
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = GoldAccent,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("home_add_quicklink_btn")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -337,12 +324,34 @@ private fun HomeHubFeed(
         }
 
         item {
-            Text(
-                text = if (uiState.preferences.kidsModeEnabled) "Kids Cinema" else "Trending Videos",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = CrispWhite
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (uiState.preferences.kidsModeEnabled) "Kids Cinema" else "Trending on YouTube",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CrispWhite
+                )
+                if (!uiState.preferences.kidsModeEnabled) {
+                    TvClickButton(
+                        onClick = { onOpenUrl("https://www.youtube.com/feed/trending") },
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = ElectricCyan,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("home_youtube_trending_btn")
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("YouTube Trending", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 items(uiState.videos.take(8), key = { it.id }) { video ->
@@ -368,15 +377,15 @@ private fun HomeHubFeed(
                         fontWeight = FontWeight.Bold,
                         color = CrispWhite
                     )
-                    Button(
+                    TvClickButton(
                         onClick = { onOpenUrl("https://news.yourview.in") },
-                        colors = ButtonDefaults.colors(
-                            containerColor = TheaterSurfaceElevated,
-                            contentColor = GoldAccent,
-                            focusedContainerColor = ElectricCyan,
-                            focusedContentColor = TheaterVoid
-                        ),
-                        modifier = Modifier.height(48.dp)
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = GoldAccent,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("home_visit_news_btn")
                     ) {
                         Text("Visit Site", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -411,19 +420,15 @@ private fun HomeHubFeed(
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(uiState.history.take(8), key = { it.id }) { hist ->
-                            Surface(
+                            TvClickSurface(
                                 onClick = { onOpenUrl(hist.url) },
-                                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                                colors = ClickableSurfaceDefaults.colors(
-                                    containerColor = TheaterSurface,
-                                    contentColor = CrispWhite,
-                                    focusedContainerColor = TheaterSurfaceElevated,
-                                    focusedContentColor = CrispWhite
-                                ),
-                                border = ClickableSurfaceDefaults.border(
-                                    border = Border(BorderStroke(1.dp, SubtleBorder)),
-                                    focusedBorder = Border(BorderStroke(2.5.dp, ElectricCyan))
-                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                containerColor = TheaterSurface,
+                                contentColor = CrispWhite,
+                                focusedContainerColor = TheaterSurfaceElevated,
+                                focusedContentColor = CrispWhite,
+                                borderColor = SubtleBorder,
+                                focusedBorderColor = ElectricCyan,
                                 modifier = Modifier
                                     .width(230.dp)
                                     .height(74.dp)
@@ -450,12 +455,12 @@ private fun HomeHubFeed(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun VideosHubFeed(
     uiState: BrowserUiState,
     onSelectCategory: (VideoCategory) -> Unit,
-    onPlayVideo: (VideoFeedItem) -> Unit
+    onPlayVideo: (VideoFeedItem) -> Unit,
+    onOpenUrl: (String) -> Unit
 ) {
     val visibleCategories = if (uiState.preferences.kidsModeEnabled) {
         listOf(VideoCategory.KIDS)
@@ -464,32 +469,57 @@ private fun VideosHubFeed(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(visibleCategories) { cat ->
-                val selected = cat == uiState.activeVideoCategory
-                Surface(
-                    onClick = { onSelectCategory(cat) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(visibleCategories) { cat ->
+                    val selected = cat == uiState.activeVideoCategory
+                    TvClickSurface(
+                        onClick = { onSelectCategory(cat) },
+                        shape = RoundedCornerShape(12.dp),
                         containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
                         contentColor = if (selected) TheaterVoid else CrispWhite,
                         focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.dp, SubtleBorder)),
-                        focusedBorder = Border(BorderStroke(2.5.dp, ElectricCyan))
-                    ),
+                        focusedContentColor = TheaterVoid,
+                        borderColor = if (selected) ElectricCyan else SubtleBorder,
+                        focusedBorderColor = ElectricCyan,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("video_category_${cat.id}")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(cat.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            if (!uiState.preferences.kidsModeEnabled) {
+                Spacer(modifier = Modifier.width(12.dp))
+                TvClickButton(
+                    onClick = { onOpenUrl("https://www.youtube.com/feed/trending") },
+                    containerColor = GoldAccent,
+                    contentColor = TheaterVoid,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .height(48.dp)
-                        .testTag("video_category_${cat.id}")
+                        .testTag("open_youtube_trending_btn")
                 ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = 18.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(cat.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Open YouTube Trending", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -499,8 +529,8 @@ private fun VideosHubFeed(
                 CircularProgressIndicator(color = ElectricCyan)
             }
         } else {
-            TvLazyVerticalGrid(
-                columns = TvGridCells.Adaptive(minSize = 240.dp),
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 240.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
@@ -518,7 +548,6 @@ private fun VideosHubFeed(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun NewsHubFeed(
     uiState: BrowserUiState,
@@ -537,28 +566,26 @@ private fun NewsHubFeed(
                 Text("Live headlines from YourView News & regional feeds", fontSize = 13.sp, color = MutedSlate)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                TvClickButton(
                     onClick = onRetry,
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    modifier = Modifier.height(48.dp)
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("news_refresh_btn")
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Refresh")
                 }
-                Button(
+                TvClickButton(
                     onClick = { onOpenArticle("https://news.yourview.in") },
-                    colors = ButtonDefaults.colors(
-                        containerColor = GoldAccent,
-                        contentColor = TheaterVoid,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = GoldAccent,
+                    contentColor = TheaterVoid,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("open_yourview_news_site")
@@ -573,25 +600,23 @@ private fun NewsHubFeed(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(NewsLanguage.entries) { lang ->
                 val selected = lang == uiState.preferences.newsLanguage
-                Surface(
+                TvClickSurface(
                     onClick = { onSelectLanguage(lang) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (selected) GoldAccent else TheaterSurfaceElevated,
-                        contentColor = if (selected) TheaterVoid else CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.dp, SubtleBorder)),
-                        focusedBorder = Border(BorderStroke(2.5.dp, CrispWhite))
-                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = if (selected) GoldAccent else TheaterSurfaceElevated,
+                    contentColor = if (selected) TheaterVoid else CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    borderColor = if (selected) GoldAccent else SubtleBorder,
+                    focusedBorderColor = CrispWhite,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("news_lang_${lang.id}")
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -619,12 +644,12 @@ private fun NewsHubFeed(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(uiState.newsError, fontSize = 17.sp, color = CrispWhite)
-                    Button(
+                    TvClickButton(
                         onClick = onRetry,
-                        colors = ButtonDefaults.colors(
-                            containerColor = ElectricCyan,
-                            contentColor = TheaterVoid
-                        ),
+                        containerColor = ElectricCyan,
+                        contentColor = TheaterVoid,
+                        focusedContainerColor = CrispWhite,
+                        focusedContentColor = TheaterVoid,
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text("Retry RSS Feed", fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -645,7 +670,6 @@ private fun NewsHubFeed(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun QuicklinksHubGrid(
     quicklinks: List<QuicklinkEntity>,
@@ -653,8 +677,8 @@ private fun QuicklinksHubGrid(
     onAddQuicklink: () -> Unit,
     onDeleteQuicklink: (Long) -> Unit
 ) {
-    TvLazyVerticalGrid(
-        columns = TvGridCells.Adaptive(minSize = 200.dp),
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 200.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -667,14 +691,12 @@ private fun QuicklinksHubGrid(
                     onClick = { onOpenUrl(link.url) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                IconButton(
+                TvClickIconButton(
                     onClick = { onDeleteQuicklink(link.id) },
-                    colors = IconButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = MutedSlate,
-                        focusedContainerColor = Color(0xFFEF4444),
-                        focusedContentColor = CrispWhite
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = MutedSlate,
+                    focusedContainerColor = CoralDanger,
+                    focusedContentColor = CrispWhite,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
@@ -686,29 +708,23 @@ private fun QuicklinksHubGrid(
         }
 
         item(key = "add_quicklink_card") {
-            Card(
+            TvClickCard(
                 onClick = onAddQuicklink,
-                scale = CardDefaults.scale(focusedScale = 1.05f),
-                colors = CardDefaults.colors(
-                    containerColor = TheaterSurface.copy(alpha = 0.7f),
-                    contentColor = ElectricCyan,
-                    focusedContainerColor = TheaterSurfaceElevated,
-                    focusedContentColor = ElectricCyan
-                ),
-                border = CardDefaults.border(
-                    border = Border(BorderStroke(1.5.dp, SubtleBorder)),
-                    focusedBorder = Border(BorderStroke(3.dp, ElectricCyan))
-                ),
+                containerColor = TheaterSurface.copy(alpha = 0.7f),
+                focusedContainerColor = TheaterSurfaceElevated,
+                borderColor = SubtleBorder,
+                focusedBorderColor = ElectricCyan,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(132.dp)
+                    .testTag("add_quicklink_card")
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add Quicklink", modifier = Modifier.size(28.dp))
+                    Icon(Icons.Default.Add, contentDescription = "Add Quicklink", tint = ElectricCyan, modifier = Modifier.size(28.dp))
                     Spacer(modifier = Modifier.height(6.dp))
                     Text("Add Quicklink", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = CrispWhite)
                 }
@@ -717,7 +733,6 @@ private fun QuicklinksHubGrid(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun DownloadsHubList(
     downloads: List<DownloadRecordEntity>,
@@ -732,14 +747,12 @@ private fun DownloadsHubList(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("Downloads & Native PDF Reader", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-            Button(
+            TvClickButton(
                 onClick = onRefresh,
-                colors = ButtonDefaults.colors(
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CrispWhite,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid
-                ),
+                containerColor = TheaterSurfaceElevated,
+                contentColor = CrispWhite,
+                focusedContainerColor = ElectricCyan,
+                focusedContentColor = TheaterVoid,
                 modifier = Modifier.height(48.dp)
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -769,19 +782,15 @@ private fun DownloadsHubList(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
+                        TvClickSurface(
                             onClick = { if (isPdf && item.localUri.isNotBlank()) onOpenPdf(item) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = TheaterSurface,
-                                contentColor = CrispWhite,
-                                focusedContainerColor = TheaterSurfaceElevated,
-                                focusedContentColor = CrispWhite
-                            ),
-                            border = ClickableSurfaceDefaults.border(
-                                border = Border(BorderStroke(1.dp, SubtleBorder)),
-                                focusedBorder = Border(BorderStroke(2.5.dp, ElectricCyan))
-                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = TheaterSurface,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = TheaterSurfaceElevated,
+                            focusedContentColor = CrispWhite,
+                            borderColor = SubtleBorder,
+                            focusedBorderColor = ElectricCyan,
                             modifier = Modifier.weight(1f)
                         ) {
                             Row(
@@ -801,14 +810,12 @@ private fun DownloadsHubList(
                             }
                         }
 
-                        IconButton(
+                        TvClickIconButton(
                             onClick = { onDelete(item.id) },
-                            colors = IconButtonDefaults.colors(
-                                containerColor = TheaterSurface,
-                                contentColor = Color(0xFFF87171),
-                                focusedContainerColor = Color(0xFFF87171),
-                                focusedContentColor = TheaterVoid
-                            ),
+                            containerColor = TheaterSurface,
+                            contentColor = CoralDanger,
+                            focusedContainerColor = CoralDanger,
+                            focusedContentColor = TheaterVoid,
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = "Remove download")
@@ -820,7 +827,6 @@ private fun DownloadsHubList(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun QuicklinkTile(
     item: QuicklinkEntity,
@@ -836,23 +842,16 @@ private fun QuicklinkTile(
     }
     val host = remember(item.url) { SmartOmniboxResolver.extractHost(item.url).ifEmpty { item.url } }
 
-    Card(
+    TvClickCard(
         onClick = onClick,
-        scale = CardDefaults.scale(focusedScale = 1.05f),
-        colors = CardDefaults.colors(
-            containerColor = TheaterSurface,
-            contentColor = CrispWhite,
-            focusedContainerColor = TheaterSurfaceElevated,
-            focusedContentColor = CrispWhite
-        ),
-        border = CardDefaults.border(
-            border = Border(BorderStroke(1.5.dp, SubtleBorder)),
-            focusedBorder = Border(BorderStroke(3.dp, ElectricCyan))
-        ),
-        glow = CardDefaults.glow(focusedGlow = Glow(ElectricCyan.copy(alpha = 0.45f), 14.dp)),
+        containerColor = TheaterSurface,
+        focusedContainerColor = TheaterSurfaceElevated,
+        borderColor = SubtleBorder,
+        focusedBorderColor = ElectricCyan,
         modifier = modifier
             .width(184.dp)
             .height(132.dp)
+            .testTag("quicklink_${item.title}")
     ) {
         Column(
             modifier = Modifier
@@ -877,28 +876,21 @@ private fun QuicklinkTile(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun VideoFeedCard(
     video: VideoFeedItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    TvClickCard(
         onClick = onClick,
-        scale = CardDefaults.scale(focusedScale = 1.04f),
-        colors = CardDefaults.colors(
-            containerColor = TheaterSurface,
-            contentColor = CrispWhite,
-            focusedContainerColor = TheaterSurfaceElevated,
-            focusedContentColor = CrispWhite
-        ),
-        border = CardDefaults.border(
-            border = Border(BorderStroke(1.5.dp, SubtleBorder)),
-            focusedBorder = Border(BorderStroke(3.dp, ElectricCyan))
-        ),
-        glow = CardDefaults.glow(focusedGlow = Glow(ElectricCyan.copy(alpha = 0.45f), 14.dp)),
-        modifier = modifier.height(216.dp)
+        containerColor = TheaterSurface,
+        focusedContainerColor = TheaterSurfaceElevated,
+        borderColor = SubtleBorder,
+        focusedBorderColor = ElectricCyan,
+        modifier = modifier
+            .height(216.dp)
+            .testTag("video_card_${video.id}")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -918,11 +910,23 @@ private fun VideoFeedCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(42.dp)
-                        .background(TheaterVoid.copy(alpha = 0.72f), RoundedCornerShape(21.dp)),
+                        .size(44.dp)
+                        .background(TheaterVoid.copy(alpha = 0.78f), RoundedCornerShape(22.dp))
+                        .border(1.dp, ElectricCyan.copy(alpha = 0.7f), RoundedCornerShape(22.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, tint = ElectricCyan, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Play ${video.title}", tint = ElectricCyan, modifier = Modifier.size(26.dp))
+                }
+                if (video.youtubeVideoId.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .background(Color(0xCCDC2626), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text("YT", fontSize = 11.sp, color = CrispWhite, fontWeight = FontWeight.Bold)
+                    }
                 }
                 Box(
                     modifier = Modifier
@@ -945,30 +949,28 @@ private fun VideoFeedCard(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun NewsArticleRow(
     article: NewsArticle,
     onClick: () -> Unit
 ) {
-    Surface(
+    TvClickSurface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = TheaterSurface,
-            contentColor = CrispWhite,
-            focusedContainerColor = TheaterSurfaceElevated,
-            focusedContentColor = CrispWhite
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, if (article.isFromYourView) GoldAccent.copy(alpha = 0.45f) else SubtleBorder)),
-            focusedBorder = Border(BorderStroke(2.5.dp, ElectricCyan))
-        ),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(ElectricCyan.copy(alpha = 0.4f), 10.dp)),
-        modifier = Modifier.fillMaxWidth()
+        shape = RoundedCornerShape(14.dp),
+        containerColor = TheaterSurface,
+        contentColor = CrispWhite,
+        focusedContainerColor = TheaterSurfaceElevated,
+        focusedContentColor = CrispWhite,
+        borderColor = if (article.isFromYourView) GoldAccent.copy(alpha = 0.45f) else SubtleBorder,
+        focusedBorderColor = ElectricCyan,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("news_article_${article.id}")
     ) {
         Row(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -1015,7 +1017,6 @@ private fun NewsArticleRow(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun ModeBadgePill(
     label: String,

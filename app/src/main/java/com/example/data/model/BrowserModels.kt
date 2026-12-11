@@ -65,20 +65,25 @@ enum class HubSection(val label: String) {
 }
 
 enum class VideoCategory(val id: String, val label: String, val rssFeedUrl: String) {
+    TRENDING(
+        id = "TRENDING",
+        label = "YT Trending",
+        rssFeedUrl = "https://www.youtube.com/feed/trending?gl=IN"
+    ),
     SPORTS(
         id = "SPORTS",
         label = "Sports",
-        rssFeedUrl = "https://www.nasa.gov/feeds/iotd-feed/"
+        rssFeedUrl = "https://www.youtube.com/feed/trending?bp=4gIcGhpnYW1pbmdfY29ycHVzX21vc3RfcG9wdWxhcg%3D%3D&gl=IN"
     ),
     COMEDY(
         id = "COMEDY",
         label = "Comedy",
-        rssFeedUrl = "https://archive.org/services/collection-rss.php?collection=classic_tv"
+        rssFeedUrl = "https://www.youtube.com/feed/trending?bp=4gINGgt5dG1hX2NoYXJ0cw%3D%3D&gl=IN"
     ),
     ENTERTAINMENT(
         id = "ENTERTAINMENT",
         label = "Entertainment",
-        rssFeedUrl = "https://archive.org/services/collection-rss.php?collection=opensource_movies"
+        rssFeedUrl = "https://www.youtube.com/feed/trending?bp=4gIKGgh0cmVuZGluZw%3D%3D&gl=IN"
     ),
     KIDS(
         id = "KIDS",
@@ -172,7 +177,9 @@ data class VideoFeedItem(
     val category: VideoCategory,
     val streamUrl: String,
     val thumbnailUrl: String,
-    val description: String
+    val description: String,
+    val youtubeVideoId: String = "",
+    val watchUrl: String = ""
 )
 
 data class NewsArticle(

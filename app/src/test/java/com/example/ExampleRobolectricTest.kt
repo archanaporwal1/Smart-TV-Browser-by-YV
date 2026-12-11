@@ -183,6 +183,40 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    fun `content feed repository parses youtube trending html json and atom xml`() {
+        val repo = ContentFeedRepository()
+        val sampleYtHtml = """
+            <html><body>
+            <script>var ytInitialData = {"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[{"videoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Trending Live Highlight"}]},"ownerText":{"runs":[{"text":"YourView Sports"}]},"lengthText":{"simpleText":"04:12"},"shortViewCountText":{"simpleText":"1.2M views"}}}]}}]}}}}]}}};</script>
+            </body></html>
+        """.trimIndent()
+
+        val ytVideos = repo.parseYouTubeTrendingHtml(sampleYtHtml, VideoCategory.TRENDING)
+        assertEquals(1, ytVideos.size)
+        assertEquals("dQw4w9WgXcQ", ytVideos.first().youtubeVideoId)
+        assertEquals("Trending Live Highlight", ytVideos.first().title)
+        assertEquals("YourView Sports", ytVideos.first().channel)
+        assertEquals("04:12", ytVideos.first().durationLabel)
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", ytVideos.first().watchUrl)
+
+        val sampleYtAtom = """
+            <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+              <entry>
+                <yt:videoId>M7lc1UVf-VE</yt:videoId>
+                <title>YouTube Developers Live</title>
+                <author><name>Google Developers</name></author>
+                <media:thumbnail url="https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg" />
+              </entry>
+            </feed>
+        """.trimIndent()
+        val atomVideos = repo.parseYouTubeAtomXml(sampleYtAtom, VideoCategory.TRENDING)
+        assertEquals(1, atomVideos.size)
+        assertEquals("M7lc1UVf-VE", atomVideos.first().youtubeVideoId)
+        assertEquals("YouTube Developers Live", atomVideos.first().title)
+        assertEquals("Google Developers", atomVideos.first().channel)
+    }
+
+    @Test
     fun `main activity handles PiP lifecycle callbacks without crashing`() {
         val controller = Robolectric.buildActivity(MainActivity::class.java)
         val activity = controller.create().start().resume().get()

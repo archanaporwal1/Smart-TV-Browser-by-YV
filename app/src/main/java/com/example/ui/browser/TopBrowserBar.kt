@@ -5,7 +5,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +34,9 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,15 +46,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
-import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
 import com.example.ui.BrowserUiState
+import com.example.ui.components.TvClickIconButton
+import com.example.ui.components.TvClickSurface
 import com.example.ui.components.VoiceSmartOmnibox
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
@@ -66,7 +61,6 @@ import com.example.ui.theme.TheaterSurfaceElevated
 import com.example.ui.theme.TheaterSurfaceGlass
 import com.example.ui.theme.TheaterVoid
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun AutoHidingTopBrowserBar(
     uiState: BrowserUiState,
@@ -157,20 +151,13 @@ fun AutoHidingTopBrowserBar(
                     modifier = Modifier.weight(1f)
                 )
 
-                // Tab Switcher Pill
-                Surface(
+                TvClickSurface(
                     onClick = onOpenTabSwitcher,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (activeTab.isIncognito) IncognitoPurple.copy(alpha = 0.22f) else TheaterSurfaceElevated,
-                        contentColor = if (activeTab.isIncognito) IncognitoPurple else CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.dp, SubtleBorder)),
-                        focusedBorder = Border(BorderStroke(2.dp, CrispWhite))
-                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    containerColor = if (activeTab.isIncognito) IncognitoPurple.copy(alpha = 0.22f) else TheaterSurfaceElevated,
+                    contentColor = if (activeTab.isIncognito) IncognitoPurple else CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("top_tabs_button")
@@ -185,20 +172,13 @@ fun AutoHidingTopBrowserBar(
                     }
                 }
 
-                // User-Agent Switch Chip (TV / Desktop / Mobile)
-                Surface(
+                TvClickSurface(
                     onClick = onCycleUserAgent,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = GoldAccent,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.dp, SubtleBorder)),
-                        focusedBorder = Border(BorderStroke(2.dp, CrispWhite))
-                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = GoldAccent,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("top_ua_button")
@@ -215,20 +195,13 @@ fun AutoHidingTopBrowserBar(
                     }
                 }
 
-                // Ad & Secure Shield Counter Pill
-                Surface(
+                TvClickSurface(
                     onClick = onOpenSettings,
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (uiState.preferences.adBlockerEnabled) EmeraldShield.copy(alpha = 0.16f) else TheaterSurfaceElevated,
-                        contentColor = if (uiState.preferences.adBlockerEnabled) EmeraldShield else MutedSlate,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.dp, SubtleBorder)),
-                        focusedBorder = Border(BorderStroke(2.dp, CrispWhite))
-                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    containerColor = if (uiState.preferences.adBlockerEnabled) EmeraldShield.copy(alpha = 0.16f) else TheaterSurfaceElevated,
+                    contentColor = if (uiState.preferences.adBlockerEnabled) EmeraldShield else MutedSlate,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("top_shield_button")
@@ -340,7 +313,6 @@ fun AutoHidingTopBrowserBar(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun TopIconBtn(
     icon: ImageVector,
@@ -351,24 +323,13 @@ private fun TopIconBtn(
     active: Boolean = false,
     activeColor: Color = ElectricCyan
 ) {
-    IconButton(
+    TvClickIconButton(
         onClick = onClick,
         enabled = enabled,
-        colors = IconButtonDefaults.colors(
-            containerColor = if (active) activeColor.copy(alpha = 0.22f) else TheaterSurfaceElevated,
-            contentColor = when {
-                !enabled -> MutedSlate.copy(alpha = 0.45f)
-                active -> activeColor
-                else -> CrispWhite
-            },
-            focusedContainerColor = ElectricCyan,
-            focusedContentColor = TheaterVoid,
-            disabledContainerColor = TheaterSurfaceElevated.copy(alpha = 0.5f),
-            disabledContentColor = MutedSlate.copy(alpha = 0.35f)
-        ),
-        border = IconButtonDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, CrispWhite))
-        ),
+        containerColor = if (active) activeColor.copy(alpha = 0.22f) else TheaterSurfaceElevated,
+        contentColor = if (active) activeColor else CrispWhite,
+        focusedContainerColor = ElectricCyan,
+        focusedContentColor = TheaterVoid,
         modifier = modifier.size(48.dp)
     ) {
         Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(20.dp))

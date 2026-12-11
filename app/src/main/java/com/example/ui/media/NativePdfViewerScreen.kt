@@ -6,7 +6,6 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.Key
@@ -53,15 +53,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
-import androidx.tv.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import com.example.data.local.DownloadRecordEntity
+import com.example.ui.components.TvClickButton
+import com.example.ui.components.TvClickIconButton
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
@@ -75,7 +71,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun NativePdfViewerScreen(
     downloadRecord: DownloadRecordEntity,
@@ -208,17 +203,14 @@ fun NativePdfViewerScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                IconButton(
+                TvClickIconButton(
                     onClick = onClose,
-                    colors = IconButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = IconButtonDefaults.border(
-                        focusedBorder = Border(BorderStroke(2.dp, CrispWhite))
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    borderColor = Color.Transparent,
+                    focusedBorderColor = CrispWhite,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("pdf_close_button")
@@ -247,15 +239,13 @@ fun NativePdfViewerScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                IconButton(
+                TvClickIconButton(
                     onClick = { if (currentPage > 0) currentPage -= 1 },
                     enabled = currentPage > 0,
-                    colors = IconButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("pdf_prev_page")
@@ -263,15 +253,13 @@ fun NativePdfViewerScreen(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous Page")
                 }
 
-                IconButton(
+                TvClickIconButton(
                     onClick = { if (currentPage < pageCount - 1) currentPage += 1 },
                     enabled = currentPage < pageCount - 1,
-                    colors = IconButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("pdf_next_page")
@@ -279,7 +267,7 @@ fun NativePdfViewerScreen(
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next Page")
                 }
 
-                Button(
+                TvClickButton(
                     onClick = {
                         zoomScale = when (zoomScale) {
                             1.0f -> 1.5f
@@ -287,12 +275,10 @@ fun NativePdfViewerScreen(
                             else -> 1.0f
                         }
                     },
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = ElectricCyan,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = ElectricCyan,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("pdf_zoom_button")

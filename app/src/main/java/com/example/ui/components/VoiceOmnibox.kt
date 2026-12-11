@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +20,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,14 +38,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
-import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
 import com.example.data.model.SearchEngine
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
@@ -58,7 +51,6 @@ import com.example.ui.theme.TheaterVoid
 
 private val DomainShortcuts = listOf(".com", ".in", ".org", ".net")
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun VoiceSmartOmnibox(
     query: String,
@@ -96,20 +88,15 @@ fun VoiceSmartOmnibox(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Search Engine Selector Chip
-            Surface(
+            TvClickSurface(
                 onClick = onOpenEnginePicker,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = GoldAccent,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid
-                ),
-                border = ClickableSurfaceDefaults.border(
-                    border = Border(BorderStroke(1.dp, GoldAccent.copy(alpha = 0.45f))),
-                    focusedBorder = Border(BorderStroke(2.dp, CrispWhite))
-                ),
+                shape = RoundedCornerShape(10.dp),
+                containerColor = TheaterSurfaceElevated,
+                contentColor = GoldAccent,
+                focusedContainerColor = ElectricCyan,
+                focusedContentColor = TheaterVoid,
+                borderColor = GoldAccent.copy(alpha = 0.45f),
+                focusedBorderColor = CrispWhite,
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("omnibox_engine_button")
@@ -132,7 +119,6 @@ fun VoiceSmartOmnibox(
                 }
             }
 
-            // Smart URL / Query Input
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -174,14 +160,12 @@ fun VoiceSmartOmnibox(
             }
 
             if (query.isNotEmpty()) {
-                IconButton(
+                TvClickIconButton(
                     onClick = { onQueryChange("") },
-                    colors = IconButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = MutedSlate,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = MutedSlate,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("omnibox_clear_button")
@@ -190,18 +174,13 @@ fun VoiceSmartOmnibox(
                 }
             }
 
-            // Voice Search Mic Button
-            IconButton(
+            TvClickIconButton(
                 onClick = onVoiceClick,
-                colors = IconButtonDefaults.colors(
-                    containerColor = if (isVoiceListening) CoralDanger else TheaterSurfaceElevated,
-                    contentColor = if (isVoiceListening) TheaterVoid else GoldAccent,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid
-                ),
-                border = IconButtonDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, CrispWhite))
-                ),
+                containerColor = if (isVoiceListening) CoralDanger else TheaterSurfaceElevated,
+                contentColor = if (isVoiceListening) TheaterVoid else GoldAccent,
+                focusedContainerColor = ElectricCyan,
+                focusedContentColor = TheaterVoid,
+                focusedBorderColor = CrispWhite,
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("omnibox_voice_button")
@@ -213,18 +192,13 @@ fun VoiceSmartOmnibox(
                 )
             }
 
-            // Go / Submit Button
-            IconButton(
+            TvClickIconButton(
                 onClick = onSubmit,
-                colors = IconButtonDefaults.colors(
-                    containerColor = ElectricCyan,
-                    contentColor = TheaterVoid,
-                    focusedContainerColor = CrispWhite,
-                    focusedContentColor = TheaterVoid
-                ),
-                border = IconButtonDefaults.border(
-                    focusedBorder = Border(BorderStroke(2.dp, ElectricCyan))
-                ),
+                containerColor = ElectricCyan,
+                contentColor = TheaterVoid,
+                focusedContainerColor = CrispWhite,
+                focusedContentColor = TheaterVoid,
+                focusedBorderColor = ElectricCyan,
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("omnibox_go_button")
@@ -244,20 +218,18 @@ fun VoiceSmartOmnibox(
             ) {
                 Text("Quick append:", fontSize = 12.sp, color = MutedSlate)
                 DomainShortcuts.forEach { suffix ->
-                    Surface(
+                    TvClickSurface(
                         onClick = {
                             val trimmed = query.trimEnd()
                             if (!trimmed.endsWith(suffix, ignoreCase = true)) {
                                 onQueryChange("$trimmed$suffix")
                             }
                         },
-                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-                        colors = ClickableSurfaceDefaults.colors(
-                            containerColor = TheaterSurfaceElevated,
-                            contentColor = CrispWhite,
-                            focusedContainerColor = ElectricCyan,
-                            focusedContentColor = TheaterVoid
-                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = CrispWhite,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
                         modifier = Modifier.height(48.dp)
                     ) {
                         Box(

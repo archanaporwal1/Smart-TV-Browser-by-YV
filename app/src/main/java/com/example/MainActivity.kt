@@ -61,15 +61,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Text
+import androidx.compose.material3.Text
 import com.example.data.model.HubSection
 import com.example.ui.BrowserUiState
 import com.example.ui.BrowserViewModel
 import com.example.ui.browser.AutoHidingTopBrowserBar
 import com.example.ui.browser.MultiTabWebViewStage
+import com.example.ui.components.TvClickButton
 import com.example.ui.hub.ContentHubStage
 import com.example.ui.hub.TvNavigationRail
 import com.example.ui.media.ExoPlayerTheaterScreen
@@ -262,7 +260,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun SmartTvBrowserApp(
     uiState: BrowserUiState,
@@ -662,23 +659,23 @@ private fun SmartTvBrowserApp(
                         fontWeight = FontWeight.SemiBold
                     )
                     if (popup.targetUrl.isNotBlank()) {
-                        Button(
+                        TvClickButton(
                             onClick = { viewModel.allowPendingPopup() },
-                            colors = ButtonDefaults.colors(
-                                containerColor = ElectricCyan,
-                                contentColor = TheaterVoid
-                            ),
+                            containerColor = ElectricCyan,
+                            contentColor = TheaterVoid,
+                            focusedContainerColor = CrispWhite,
+                            focusedContentColor = TheaterVoid,
                             modifier = Modifier.height(48.dp)
                         ) {
                             Text("Allow", fontWeight = FontWeight.Bold)
                         }
                     }
-                    Button(
+                    TvClickButton(
                         onClick = { viewModel.dismissPendingPopup() },
-                        colors = ButtonDefaults.colors(
-                            containerColor = TheaterVoid,
-                            contentColor = MutedSlate
-                        ),
+                        containerColor = TheaterVoid,
+                        contentColor = MutedSlate,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
                         modifier = Modifier.height(48.dp)
                     ) {
                         Text("Dismiss")

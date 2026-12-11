@@ -1,7 +1,6 @@
 package com.example.ui.overlays
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +32,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,16 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Button
-import androidx.tv.material3.ButtonDefaults
-import androidx.tv.material3.ClickableSurfaceDefaults
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
-import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.BrowserPreferencesState
 import com.example.data.local.HistoryEntity
@@ -70,6 +61,9 @@ import com.example.data.model.SearchEngine
 import com.example.data.model.UserAgentMode
 import com.example.data.model.VpnRegion
 import com.example.ui.PinPromptMode
+import com.example.ui.components.TvClickButton
+import com.example.ui.components.TvClickIconButton
+import com.example.ui.components.TvClickSurface
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
@@ -115,7 +109,6 @@ private fun ModalScrim(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun TabSwitcherDialog(
     tabs: List<BrowserTab>,
@@ -145,14 +138,12 @@ fun TabSwitcherDialog(
             ) {
                 Text("Open Tabs (${tabs.size})", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    TvClickButton(
                         onClick = { onNewTab(false) },
-                        colors = ButtonDefaults.colors(
-                            containerColor = ElectricCyan,
-                            contentColor = TheaterVoid,
-                            focusedContainerColor = CrispWhite,
-                            focusedContentColor = TheaterVoid
-                        ),
+                        containerColor = ElectricCyan,
+                        contentColor = TheaterVoid,
+                        focusedContainerColor = CrispWhite,
+                        focusedContentColor = TheaterVoid,
                         modifier = Modifier
                             .height(48.dp)
                             .focusRequester(focusRequester)
@@ -161,14 +152,13 @@ fun TabSwitcherDialog(
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text(" New Tab", fontWeight = FontWeight.Bold)
                     }
-                    Button(
+                    TvClickButton(
                         onClick = { onNewTab(true) },
-                        colors = ButtonDefaults.colors(
-                            containerColor = IncognitoPurple.copy(alpha = 0.22f),
-                            contentColor = IncognitoPurple,
-                            focusedContainerColor = IncognitoPurple,
-                            focusedContentColor = TheaterVoid
-                        ),
+                        containerColor = IncognitoPurple.copy(alpha = 0.22f),
+                        contentColor = IncognitoPurple,
+                        focusedContainerColor = IncognitoPurple,
+                        focusedContentColor = TheaterVoid,
+                        borderColor = IncognitoPurple.copy(alpha = 0.5f),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("new_incognito_tab_button")
@@ -190,28 +180,20 @@ fun TabSwitcherDialog(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
+                        TvClickSurface(
                             onClick = { onSelectTab(tab.id) },
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                            colors = ClickableSurfaceDefaults.colors(
-                                containerColor = if (isActive) ElectricCyan.copy(alpha = 0.16f) else TheaterSurfaceElevated,
-                                contentColor = CrispWhite,
-                                focusedContainerColor = ElectricCyan,
-                                focusedContentColor = TheaterVoid
-                            ),
-                            border = ClickableSurfaceDefaults.border(
-                                border = Border(
-                                    BorderStroke(
-                                        1.5.dp,
-                                        when {
-                                            isActive -> ElectricCyan
-                                            tab.isIncognito -> IncognitoPurple
-                                            else -> SubtleBorder
-                                        }
-                                    )
-                                ),
-                                focusedBorder = Border(BorderStroke(2.5.dp, CrispWhite))
-                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = if (isActive) ElectricCyan.copy(alpha = 0.16f) else TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            borderColor = when {
+                                isActive -> ElectricCyan
+                                tab.isIncognito -> IncognitoPurple
+                                else -> SubtleBorder
+                            },
+                            focusedBorderColor = CrispWhite,
+                            borderWidth = 1.5.dp,
                             modifier = Modifier.weight(1f)
                         ) {
                             Row(
@@ -238,14 +220,12 @@ fun TabSwitcherDialog(
                             }
                         }
 
-                        IconButton(
+                        TvClickIconButton(
                             onClick = { onCloseTab(tab.id) },
-                            colors = IconButtonDefaults.colors(
-                                containerColor = TheaterSurfaceElevated,
-                                contentColor = CoralDanger,
-                                focusedContainerColor = CoralDanger,
-                                focusedContentColor = TheaterVoid
-                            ),
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CoralDanger,
+                            focusedContainerColor = CoralDanger,
+                            focusedContentColor = TheaterVoid,
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Close tab")
@@ -257,7 +237,6 @@ fun TabSwitcherDialog(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SearchEnginePickerDialog(
     activeEngine: SearchEngine,
@@ -277,19 +256,16 @@ fun SearchEnginePickerDialog(
             Text("Choose Search Engine", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
             SearchEngine.entries.forEach { engine ->
                 val selected = engine == activeEngine
-                Surface(
+                TvClickSurface(
                     onClick = { onSelectEngine(engine) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (selected) ElectricCyan.copy(alpha = 0.18f) else TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.5.dp, if (selected) ElectricCyan else SubtleBorder)),
-                        focusedBorder = Border(BorderStroke(2.5.dp, CrispWhite))
-                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = if (selected) ElectricCyan.copy(alpha = 0.18f) else TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    borderColor = if (selected) ElectricCyan else SubtleBorder,
+                    focusedBorderColor = CrispWhite,
+                    borderWidth = 1.5.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(54.dp)
@@ -313,7 +289,6 @@ fun SearchEnginePickerDialog(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun VpnControlDialog(
     vpnStatus: VpnStatus,
@@ -355,14 +330,12 @@ fun VpnControlDialog(
                     }
                 }
 
-                Button(
+                TvClickButton(
                     onClick = onToggleVpn,
-                    colors = ButtonDefaults.colors(
-                        containerColor = if (vpnStatus.isConnected) CoralDanger else EmeraldShield,
-                        contentColor = TheaterVoid,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = if (vpnStatus.isConnected) CoralDanger else EmeraldShield,
+                    contentColor = TheaterVoid,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .height(48.dp)
                         .focusRequester(focusRequester)
@@ -379,19 +352,16 @@ fun VpnControlDialog(
 
             VpnRegion.entries.forEach { region ->
                 val isSelected = region == selectedRegion
-                Surface(
+                TvClickSurface(
                     onClick = { onSelectRegion(region) },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-                    colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (isSelected) ElectricCyan.copy(alpha = 0.16f) else TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.5.dp, if (isSelected) ElectricCyan else SubtleBorder)),
-                        focusedBorder = Border(BorderStroke(2.5.dp, CrispWhite))
-                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = if (isSelected) ElectricCyan.copy(alpha = 0.16f) else TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    borderColor = if (isSelected) ElectricCyan else SubtleBorder,
+                    focusedBorderColor = CrispWhite,
+                    borderWidth = 1.5.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
@@ -412,7 +382,6 @@ fun VpnControlDialog(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun SettingsDialog(
     preferences: BrowserPreferencesState,
@@ -442,14 +411,12 @@ fun SettingsDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Browser & Privacy Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                IconButton(
+                TvClickIconButton(
                     onClick = onDismiss,
-                    colors = IconButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(Icons.Default.Close, contentDescription = "Close Settings")
@@ -460,14 +427,12 @@ fun SettingsDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 UserAgentMode.entries.forEach { mode ->
                     val selected = mode == preferences.userAgentMode
-                    Button(
+                    TvClickButton(
                         onClick = { onSelectUserAgent(mode) },
-                        colors = ButtonDefaults.colors(
-                            containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
-                            contentColor = if (selected) TheaterVoid else CrispWhite,
-                            focusedContainerColor = CrispWhite,
-                            focusedContentColor = TheaterVoid
-                        ),
+                        containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
+                        contentColor = if (selected) TheaterVoid else CrispWhite,
+                        focusedContainerColor = CrispWhite,
+                        focusedContentColor = TheaterVoid,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -492,14 +457,12 @@ fun SettingsDialog(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                TvClickButton(
                     onClick = if (hasIncognitoPin) onClearIncognitoPin else onOpenSetIncognitoPin,
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = IncognitoPurple,
-                        focusedContainerColor = IncognitoPurple,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = IncognitoPurple,
+                    focusedContainerColor = IncognitoPurple,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -508,14 +471,12 @@ fun SettingsDialog(
                     Text(if (hasIncognitoPin) " Remove Incognito PIN" else " Set Incognito PIN", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
 
-                Button(
+                TvClickButton(
                     onClick = onClearHistory,
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -523,14 +484,12 @@ fun SettingsDialog(
                     Text("Clear History", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
 
-                Button(
+                TvClickButton(
                     onClick = onClearCacheAndCookies,
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CoralDanger,
-                        focusedContainerColor = CoralDanger,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CoralDanger,
+                    focusedContainerColor = CoralDanger,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -542,7 +501,6 @@ fun SettingsDialog(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun SettingToggleRow(
     title: String,
@@ -550,23 +508,21 @@ private fun SettingToggleRow(
     enabled: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
+    TvClickSurface(
         onClick = onClick,
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = TheaterSurfaceElevated,
-            contentColor = CrispWhite,
-            focusedContainerColor = ElectricCyan,
-            focusedContentColor = TheaterVoid
-        ),
-        border = ClickableSurfaceDefaults.border(
-            border = Border(BorderStroke(1.dp, if (enabled) EmeraldShield else SubtleBorder)),
-            focusedBorder = Border(BorderStroke(2.5.dp, CrispWhite))
-        ),
+        shape = RoundedCornerShape(12.dp),
+        containerColor = TheaterSurfaceElevated,
+        contentColor = CrispWhite,
+        focusedContainerColor = ElectricCyan,
+        focusedContentColor = TheaterVoid,
+        borderColor = if (enabled) EmeraldShield else SubtleBorder,
+        focusedBorderColor = CrispWhite,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -596,7 +552,6 @@ private fun SettingToggleRow(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun BookmarksAndHistoryDrawer(
     bookmarks: List<BookmarkEntity>,
@@ -626,14 +581,12 @@ fun BookmarksAndHistoryDrawer(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Library", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                IconButton(
+                TvClickIconButton(
                     onClick = onDismiss,
-                    colors = IconButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(Icons.Default.Close, contentDescription = "Close Drawer")
@@ -641,28 +594,24 @@ fun BookmarksAndHistoryDrawer(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
+                TvClickButton(
                     onClick = { activeTab = 0 },
-                    colors = ButtonDefaults.colors(
-                        containerColor = if (activeTab == 0) ElectricCyan else TheaterSurfaceElevated,
-                        contentColor = if (activeTab == 0) TheaterVoid else CrispWhite,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = if (activeTab == 0) ElectricCyan else TheaterSurfaceElevated,
+                    contentColor = if (activeTab == 0) TheaterVoid else CrispWhite,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                 ) {
                     Text("Bookmarks (${bookmarks.size})", fontWeight = FontWeight.SemiBold)
                 }
-                Button(
+                TvClickButton(
                     onClick = { activeTab = 1 },
-                    colors = ButtonDefaults.colors(
-                        containerColor = if (activeTab == 1) ElectricCyan else TheaterSurfaceElevated,
-                        contentColor = if (activeTab == 1) TheaterVoid else CrispWhite,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = if (activeTab == 1) ElectricCyan else TheaterSurfaceElevated,
+                    contentColor = if (activeTab == 1) TheaterVoid else CrispWhite,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -672,14 +621,12 @@ fun BookmarksAndHistoryDrawer(
             }
 
             if (activeTab == 1 && history.isNotEmpty()) {
-                Button(
+                TvClickButton(
                     onClick = onClearHistory,
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CoralDanger,
-                        focusedContainerColor = CoralDanger,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CoralDanger,
+                    focusedContainerColor = CoralDanger,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -716,7 +663,6 @@ fun BookmarksAndHistoryDrawer(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun LibraryRow(
     title: String,
@@ -729,15 +675,13 @@ private fun LibraryRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
+        TvClickSurface(
             onClick = onOpen,
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-            colors = ClickableSurfaceDefaults.colors(
-                containerColor = TheaterSurfaceElevated,
-                contentColor = CrispWhite,
-                focusedContainerColor = ElectricCyan,
-                focusedContentColor = TheaterVoid
-            ),
+            shape = RoundedCornerShape(10.dp),
+            containerColor = TheaterSurfaceElevated,
+            contentColor = CrispWhite,
+            focusedContainerColor = ElectricCyan,
+            focusedContentColor = TheaterVoid,
             modifier = Modifier.weight(1f)
         ) {
             Column(modifier = Modifier.padding(12.dp)) {
@@ -745,14 +689,12 @@ private fun LibraryRow(
                 Text(url, fontSize = 12.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconButton(
+        TvClickIconButton(
             onClick = onDelete,
-            colors = IconButtonDefaults.colors(
-                containerColor = TheaterSurfaceElevated,
-                contentColor = CoralDanger,
-                focusedContainerColor = CoralDanger,
-                focusedContentColor = TheaterVoid
-            ),
+            containerColor = TheaterSurfaceElevated,
+            contentColor = CoralDanger,
+            focusedContainerColor = CoralDanger,
+            focusedContentColor = TheaterVoid,
             modifier = Modifier.size(48.dp)
         ) {
             Icon(Icons.Default.Delete, contentDescription = "Delete item", modifier = Modifier.size(18.dp))
@@ -760,7 +702,6 @@ private fun LibraryRow(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun PinEntryDialog(
     mode: PinPromptMode,
@@ -832,7 +773,7 @@ fun PinEntryDialog(
                             } else {
                                 Modifier
                             }
-                            Button(
+                            TvClickButton(
                                 onClick = {
                                     when (key) {
                                         "CLR" -> pinDigits = ""
@@ -846,12 +787,10 @@ fun PinEntryDialog(
                                         }
                                     }
                                 },
-                                colors = ButtonDefaults.colors(
-                                    containerColor = TheaterSurfaceElevated,
-                                    contentColor = CrispWhite,
-                                    focusedContainerColor = ElectricCyan,
-                                    focusedContentColor = TheaterVoid
-                                ),
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CrispWhite,
+                                focusedContainerColor = ElectricCyan,
+                                focusedContentColor = TheaterVoid,
                                 modifier = mod
                                     .size(width = 96.dp, height = 48.dp)
                                     .testTag("pin_key_$key")
@@ -871,29 +810,25 @@ fun PinEntryDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
+                TvClickButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = MutedSlate,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = MutedSlate,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                 ) {
                     Text("Cancel")
                 }
-                Button(
+                TvClickButton(
                     onClick = { onSubmitPin(pinDigits) },
                     enabled = pinDigits.length == 4,
-                    colors = ButtonDefaults.colors(
-                        containerColor = accent,
-                        contentColor = TheaterVoid,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = accent,
+                    contentColor = TheaterVoid,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
@@ -905,7 +840,6 @@ fun PinEntryDialog(
     }
 }
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun AddQuicklinkDialog(
     onAddQuicklink: (title: String, url: String) -> Unit,
@@ -976,29 +910,25 @@ fun AddQuicklinkDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
+                TvClickButton(
                     onClick = onDismiss,
-                    colors = ButtonDefaults.colors(
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = MutedSlate,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = MutedSlate,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                 ) {
                     Text("Cancel")
                 }
-                Button(
+                TvClickButton(
                     onClick = { onAddQuicklink(title, url) },
                     enabled = url.isNotBlank(),
-                    colors = ButtonDefaults.colors(
-                        containerColor = ElectricCyan,
-                        contentColor = TheaterVoid,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid
-                    ),
+                    containerColor = ElectricCyan,
+                    contentColor = TheaterVoid,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)

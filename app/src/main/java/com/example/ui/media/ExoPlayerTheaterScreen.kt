@@ -5,14 +5,15 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,13 +54,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import androidx.tv.material3.Border
-import androidx.tv.material3.ExperimentalTvMaterial3Api
-import androidx.tv.material3.Icon
-import androidx.tv.material3.IconButton
-import androidx.tv.material3.IconButtonDefaults
-import androidx.tv.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import com.example.data.model.VideoFeedItem
+import com.example.ui.components.TvClickIconButton
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.MutedSlate
@@ -71,7 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-@OptIn(UnstableApi::class, ExperimentalTvMaterial3Api::class)
+@OptIn(UnstableApi::class)
 @Composable
 fun ExoPlayerTheaterScreen(
     video: VideoFeedItem,
@@ -205,17 +203,14 @@ fun ExoPlayerTheaterScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    IconButton(
+                    TvClickIconButton(
                         onClick = onClose,
-                        colors = IconButtonDefaults.colors(
-                            containerColor = TheaterSurfaceElevated,
-                            contentColor = CrispWhite,
-                            focusedContainerColor = ElectricCyan,
-                            focusedContentColor = TheaterVoid
-                        ),
-                        border = IconButtonDefaults.border(
-                            focusedBorder = Border(BorderStroke(2.5.dp, CrispWhite))
-                        ),
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = CrispWhite,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
+                        borderColor = Color.Transparent,
+                        focusedBorderColor = CrispWhite,
                         modifier = Modifier
                             .size(52.dp)
                             .testTag("exoplayer_back_button")
@@ -273,36 +268,32 @@ fun ExoPlayerTheaterScreen(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
+                        TvClickIconButton(
                             onClick = {
                                 exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
                                 resetAutoHide()
                             },
-                            colors = IconButtonDefaults.colors(
-                                containerColor = TheaterSurfaceElevated,
-                                contentColor = CrispWhite,
-                                focusedContainerColor = ElectricCyan,
-                                focusedContentColor = TheaterVoid
-                            ),
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
                             modifier = Modifier.size(52.dp)
                         ) {
                             Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s")
                         }
 
-                        IconButton(
+                        Spacer(modifier = Modifier.width(24.dp))
+
+                        TvClickIconButton(
                             onClick = {
                                 if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                                 resetAutoHide()
                             },
-                            colors = IconButtonDefaults.colors(
-                                containerColor = ElectricCyan,
-                                contentColor = TheaterVoid,
-                                focusedContainerColor = CrispWhite,
-                                focusedContentColor = TheaterVoid
-                            ),
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp)
-                                .size(60.dp)
+                            containerColor = ElectricCyan,
+                            contentColor = TheaterVoid,
+                            focusedContainerColor = CrispWhite,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier.size(60.dp)
                         ) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -311,18 +302,18 @@ fun ExoPlayerTheaterScreen(
                             )
                         }
 
-                        IconButton(
+                        Spacer(modifier = Modifier.width(24.dp))
+
+                        TvClickIconButton(
                             onClick = {
                                 val dur = exoPlayer.duration.coerceAtLeast(0L)
                                 exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(dur))
                                 resetAutoHide()
                             },
-                            colors = IconButtonDefaults.colors(
-                                containerColor = TheaterSurfaceElevated,
-                                contentColor = CrispWhite,
-                                focusedContainerColor = ElectricCyan,
-                                focusedContentColor = TheaterVoid
-                            ),
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
                             modifier = Modifier.size(52.dp)
                         ) {
                             Icon(Icons.Default.Forward10, contentDescription = "Forward 10s")

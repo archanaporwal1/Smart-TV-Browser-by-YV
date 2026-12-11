@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
 import java.util.concurrent.TimeUnit
@@ -25,13 +26,11 @@ class ContentFeedRepository {
     suspend fun fetchRegionalNews(language: NewsLanguage): Result<List<NewsArticle>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                // 1. Primary source: news.yourview.in
                 val yourViewArticles = fetchFromYourViewNews(language)
                 if (yourViewArticles.isNotEmpty()) {
                     return@runCatching yourViewArticles
                 }
 
-                // 2. Fallback to regional Indian RSS feed if language feed on yourview.in isn't available
                 val body = fetchUrlText(language.rssUrl)
                 if (body.isNotBlank()) {
                     val parsed = parseRssOrAtomNews(body, language, isFromYourView = false)
@@ -57,7 +56,6 @@ class ContentFeedRepository {
             add("$YOURVIEW_NEWS_BASE/feed.xml")
         }
 
-        // Try RSS / Atom endpoints first
         for (feedUrl in rssCandidates) {
             val xml = fetchUrlText(feedUrl)
             if (xml.contains("<item", ignoreCase = true) || xml.contains("<entry", ignoreCase = true)) {
@@ -66,7 +64,6 @@ class ContentFeedRepository {
             }
         }
 
-        // Try WordPress REST JSON endpoint
         val wpJsonUrl = "$YOURVIEW_NEWS_BASE/wp-json/wp/v2/posts?per_page=20&_embed"
         val jsonBody = fetchUrlText(wpJsonUrl)
         if (jsonBody.trimStart().startsWith("[")) {
@@ -74,7 +71,6 @@ class ContentFeedRepository {
             if (wpArticles.isNotEmpty()) return wpArticles
         }
 
-        // Try discovering alternate <link type="application/rss+xml"> or HTML headlines from homepage
         val homepageHtml = fetchUrlText(YOURVIEW_NEWS_BASE)
         if (homepageHtml.isNotBlank()) {
             val discoveredFeed = discoverAlternateRssLink(homepageHtml)
@@ -90,14 +86,21 @@ class ContentFeedRepository {
         return emptyList()
     }
 
-    private fun fetchUrlText(url: String): String {
+    private fun fetchUrlText(
+        url: String,
+        userAgent: String = "SmartTVBrowserYV/1.0 (Android TV)",
+        extraCookie: String? = null
+    ): String {
         return runCatching {
-            val request = Request.Builder()
+            val builder = Request.Builder()
                 .url(url)
-                .header("User-Agent", "SmartTVBrowserYV/1.0 (Android TV)")
+                .header("User-Agent", userAgent)
                 .header("Accept", "application/rss+xml, application/atom+xml, application/xml, application/json, text/html")
-                .build()
-            client.newCall(request).execute().use { response ->
+                .header("Accept-Language", "en-IN,en-US;q=0.9,en;q=0.8")
+            if (!extraCookie.isNullOrBlank()) {
+                builder.header("Cookie", extraCookie)
+            }
+            client.newCall(builder.build()).execute().use { response ->
                 if (response.isSuccessful) response.body?.string().orEmpty() else ""
             }
         }.getOrDefault("")
@@ -310,18 +313,221 @@ class ContentFeedRepository {
     suspend fun fetchCuratedVideos(category: VideoCategory): Result<List<VideoFeedItem>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val parsedFromRss = runCatching {
-                    val xml = fetchUrlText(category.rssFeedUrl)
-                    if (xml.isBlank()) emptyList() else parseVideoRss(xml, category)
-                }.getOrDefault(emptyList())
+                if (category != VideoCategory.KIDS) {
+                    // 1. Fetch live YouTube Trending page & extract ytInitialData videoRenderer items
+                    val ytHtml = fetchUrlText(
+                        url = category.rssFeedUrl,
+                        userAgent = DESKTOP_UA,
+                        extraCookie = "CONSENT=YES+cb.20210328-17-p0.en+FX+667"
+                    )
+                    val ytVideos = parseYouTubeTrendingHtml(ytHtml, category)
+                    if (ytVideos.isNotEmpty()) {
+                        return@runCatching ytVideos
+                    }
 
-                if (parsedFromRss.isNotEmpty()) {
-                    parsedFromRss
+                    // 2. Fallback to YouTube official public Atom playlist feeds
+                    val ytPlaylistUrl = when (category) {
+                        VideoCategory.TRENDING -> "https://www.youtube.com/feeds/videos.xml?playlist_id=PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-"
+                        VideoCategory.SPORTS -> "https://www.youtube.com/feeds/videos.xml?channel_id=UCEgdi0XIXXZ-qJOFPf4JSKw"
+                        VideoCategory.COMEDY -> "https://www.youtube.com/feeds/videos.xml?playlist_id=PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-"
+                        else -> "https://www.youtube.com/feeds/videos.xml?channel_id=UC-9-kyTW8ZkZNDHQJ6FgpwQ"
+                    }
+                    val atomXml = fetchUrlText(ytPlaylistUrl)
+                    val atomVideos = parseYouTubeAtomXml(atomXml, category)
+                    if (atomVideos.isNotEmpty()) {
+                        return@runCatching atomVideos
+                    }
                 } else {
-                    openPublicVideoStreams(category)
+                    val xml = fetchUrlText(category.rssFeedUrl)
+                    val parsed = parseVideoRss(xml, category)
+                    if (parsed.isNotEmpty()) return@runCatching parsed
+                }
+
+                // 3. Offline/network-restricted fallback to verified open public streams
+                openPublicVideoStreams(category)
+            }
+        }
+
+    internal fun parseYouTubeTrendingHtml(html: String, category: VideoCategory): List<VideoFeedItem> {
+        if (html.isBlank()) return emptyList()
+        val marker = "var ytInitialData = "
+        val start = html.indexOf(marker).takeIf { it >= 0 }
+            ?: html.indexOf("ytInitialData = ").takeIf { it >= 0 }
+            ?: return emptyList()
+        val jsonStart = html.indexOf('{', start)
+        if (jsonStart < 0) return emptyList()
+
+        // Extract balanced JSON object safely
+        var depth = 0
+        var inString = false
+        var escapeNext = false
+        var jsonEnd = -1
+        for (i in jsonStart until html.length) {
+            val c = html[i]
+            if (escapeNext) {
+                escapeNext = false
+                continue
+            }
+            when (c) {
+                '\\' -> if (inString) escapeNext = true
+                '"' -> inString = !inString
+                '{' -> if (!inString) depth++
+                '}' -> if (!inString) {
+                    depth--
+                    if (depth == 0) {
+                        jsonEnd = i + 1
+                        break
+                    }
                 }
             }
         }
+        if (jsonEnd <= jsonStart) return emptyList()
+        return parseYouTubeInitialDataJson(html.substring(jsonStart, jsonEnd), category)
+    }
+
+    internal fun parseYouTubeInitialDataJson(jsonStr: String, category: VideoCategory): List<VideoFeedItem> {
+        if (jsonStr.isBlank()) return emptyList()
+        val items = mutableListOf<VideoFeedItem>()
+        val seenIds = HashSet<String>()
+
+        fun extractRunsOrSimple(obj: JSONObject?): String {
+            if (obj == null) return ""
+            val simple = obj.optString("simpleText")
+            if (simple.isNotBlank()) return simple
+            val runs = obj.optJSONArray("runs") ?: return ""
+            return buildString {
+                for (i in 0 until runs.length()) {
+                    append(runs.optJSONObject(i)?.optString("text").orEmpty())
+                }
+            }.trim()
+        }
+
+        fun walk(node: Any?) {
+            if (items.size >= 20) return
+            when (node) {
+                is JSONObject -> {
+                    val vr = node.optJSONObject("videoRenderer")
+                    if (vr != null) {
+                        val videoId = vr.optString("videoId").trim()
+                        val title = extractRunsOrSimple(vr.optJSONObject("title"))
+                        if (videoId.isNotBlank() && title.isNotBlank() && seenIds.add(videoId)) {
+                            val channel = extractRunsOrSimple(vr.optJSONObject("ownerText"))
+                                .ifBlank { extractRunsOrSimple(vr.optJSONObject("longBylineText")) }
+                                .ifBlank { "YouTube" }
+                            val duration = extractRunsOrSimple(vr.optJSONObject("lengthText"))
+                                .ifBlank { "Trending" }
+                            val views = extractRunsOrSimple(vr.optJSONObject("shortViewCountText"))
+                                .ifBlank { extractRunsOrSimple(vr.optJSONObject("viewCountText")) }
+                            items.add(
+                                VideoFeedItem(
+                                    id = "yt_${category.id}_$videoId",
+                                    title = title,
+                                    channel = channel,
+                                    durationLabel = duration,
+                                    category = category,
+                                    streamUrl = "https://www.youtube.com/watch?v=$videoId",
+                                    thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                                    description = views.ifBlank { "Trending on YouTube" },
+                                    youtubeVideoId = videoId,
+                                    watchUrl = "https://www.youtube.com/watch?v=$videoId"
+                                )
+                            )
+                        }
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext() && items.size < 20) {
+                        walk(node.opt(keys.next()))
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        if (items.size >= 20) break
+                        walk(node.opt(i))
+                    }
+                }
+            }
+        }
+
+        runCatching { walk(JSONObject(jsonStr)) }
+        return items
+    }
+
+    internal fun parseYouTubeAtomXml(xml: String, category: VideoCategory): List<VideoFeedItem> {
+        if (xml.isBlank()) return emptyList()
+        val items = mutableListOf<VideoFeedItem>()
+        val parser = runCatching {
+            Xml.newPullParser().apply {
+                setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
+                setInput(StringReader(xml))
+            }
+        }.getOrNull() ?: return emptyList()
+
+        var inEntry = false
+        var videoId = ""
+        var title = ""
+        var author = ""
+        var thumbnail = ""
+        var currentTag = ""
+
+        runCatching {
+            var eventType = parser.eventType
+            while (eventType != XmlPullParser.END_DOCUMENT && items.size < 20) {
+                when (eventType) {
+                    XmlPullParser.START_TAG -> {
+                        currentTag = parser.name.orEmpty().lowercase()
+                        when {
+                            currentTag == "entry" -> {
+                                inEntry = true
+                                videoId = ""
+                                title = ""
+                                author = ""
+                                thumbnail = ""
+                            }
+                            inEntry && currentTag == "media:thumbnail" -> {
+                                thumbnail = parser.getAttributeValue(null, "url").orEmpty()
+                            }
+                        }
+                    }
+                    XmlPullParser.TEXT -> {
+                        if (inEntry) {
+                            val text = parser.text.orEmpty()
+                            when (currentTag) {
+                                "yt:videoid" -> videoId += text
+                                "title" -> title += text
+                                "name" -> if (author.isBlank()) author = text
+                            }
+                        }
+                    }
+                    XmlPullParser.END_TAG -> {
+                        if (parser.name.equals("entry", ignoreCase = true) && inEntry) {
+                            inEntry = false
+                            val cleanId = videoId.trim()
+                            val cleanTitle = stripHtml(title)
+                            if (cleanId.isNotBlank() && cleanTitle.isNotBlank()) {
+                                items.add(
+                                    VideoFeedItem(
+                                        id = "yt_atom_${category.id}_$cleanId",
+                                        title = cleanTitle,
+                                        channel = author.trim().ifBlank { "YouTube" },
+                                        durationLabel = "YouTube",
+                                        category = category,
+                                        streamUrl = "https://www.youtube.com/watch?v=$cleanId",
+                                        thumbnailUrl = thumbnail.ifBlank { "https://i.ytimg.com/vi/$cleanId/hqdefault.jpg" },
+                                        description = "YouTube Trending Feed",
+                                        youtubeVideoId = cleanId,
+                                        watchUrl = "https://www.youtube.com/watch?v=$cleanId"
+                                    )
+                                )
+                            }
+                        }
+                        currentTag = ""
+                    }
+                }
+                eventType = parser.next()
+            }
+        }
+        return items
+    }
 
     internal fun parseVideoRss(xml: String, category: VideoCategory): List<VideoFeedItem> {
         if (xml.isBlank()) return emptyList()
@@ -432,6 +638,29 @@ class ContentFeedRepository {
 
     private fun openPublicVideoStreams(category: VideoCategory): List<VideoFeedItem> {
         return when (category) {
+            VideoCategory.TRENDING -> listOf(
+                VideoFeedItem(
+                    id = "tr_yt_1",
+                    title = "YouTube Trending India",
+                    channel = "YouTube",
+                    durationLabel = "Live Feed",
+                    category = VideoCategory.TRENDING,
+                    streamUrl = "https://www.youtube.com/feed/trending",
+                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg",
+                    description = "Browse YouTube Trending directly",
+                    watchUrl = "https://www.youtube.com/feed/trending"
+                ),
+                VideoFeedItem(
+                    id = "tr_2",
+                    title = "Tears of Steel (4K Cinema)",
+                    channel = "Blender Studio",
+                    durationLabel = "12:14",
+                    category = VideoCategory.TRENDING,
+                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
+                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/TearsOfSteel.jpg",
+                    description = "Open-source sci-fi short film in cinema widescreen."
+                )
+            )
             VideoCategory.SPORTS -> listOf(
                 VideoFeedItem(
                     id = "sp_1",
@@ -525,5 +754,7 @@ class ContentFeedRepository {
 
     companion object {
         const val YOURVIEW_NEWS_BASE = "https://news.yourview.in"
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 }

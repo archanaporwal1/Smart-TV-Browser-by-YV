@@ -74,7 +74,7 @@ data class BrowserUiState(
     val isFullscreenVideo: Boolean = false,
     val isHtml5VideoPlaying: Boolean = false,
     val isInPictureInPictureMode: Boolean = false,
-    val activeVideoCategory: VideoCategory = VideoCategory.SPORTS,
+    val activeVideoCategory: VideoCategory = VideoCategory.TRENDING,
     val videos: List<VideoFeedItem> = emptyList(),
     val isVideosLoading: Boolean = false,
     val newsArticles: List<NewsArticle> = emptyList(),
@@ -194,7 +194,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             adBlockerEngine.preload()
             repository.ensureDefaultQuicklinks()
         }
-        loadVideos(VideoCategory.SPORTS)
+        loadVideos(VideoCategory.TRENDING)
         loadRegionalNews(NewsLanguage.ENGLISH)
     }
 
@@ -670,7 +670,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openVideoPlayer(video: VideoFeedItem) {
-        _session.update { it.copy(activePlayerVideo = video) }
+        if (video.youtubeVideoId.isNotBlank() || video.watchUrl.contains("youtube.com", ignoreCase = true)) {
+            val targetUrl = video.watchUrl.ifBlank { "https://www.youtube.com/watch?v=${video.youtubeVideoId}" }
+            openUrlInActiveTab(targetUrl)
+        } else {
+            _session.update { it.copy(activePlayerVideo = video) }
+        }
     }
 
     fun closeVideoPlayer() {
