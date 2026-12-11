@@ -10,6 +10,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -84,7 +86,7 @@ jobs:
         if: steps.check_secrets.outputs.has_signing != 'true'
         run: ./gradlew :app:assembleDebug --no-daemon
 
-      - name: Upload Signed Release APK
+      - name: Upload Signed Release APK Artifact
         if: steps.check_secrets.outputs.has_signing == 'true'
         uses: actions/upload-artifact@v4
         with:
@@ -92,10 +94,52 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      - name: Upload Debug APK
+      - name: Upload Debug APK Artifact
         if: steps.check_secrets.outputs.has_signing != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: smart-tv-browser-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_SIGNING: ${{ steps.check_secrets.outputs.has_signing }}
+        run: |
+          VERSION_NAME=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)
+          if [ -z "$VERSION_NAME" ]; then
+            VERSION_NAME="1.0"
+          fi
+          TAG="v${VERSION_NAME}.${{ github.run_number }}"
+
+          mkdir -p release-assets
+          if [ "$HAS_SIGNING" = "true" ]; then
+            SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+            DEST_APK="release-assets/Smart-TV-Browser-by-YV-${TAG}-release.apk"
+            PRERELEASE_FLAG=""
+            TITLE="Smart TV Browser by YV ${TAG}"
+          else
+            SRC_APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+            DEST_APK="release-assets/Smart-TV-Browser-by-YV-${TAG}-debug.apk"
+            PRERELEASE_FLAG="--prerelease"
+            TITLE="Smart TV Browser by YV ${TAG} (Debug)"
+          fi
+
+          if [ ! -f "$SRC_APK" ]; then
+            echo "Error: Built APK not found." >&2
+            exit 1
+          fi
+          cp "$SRC_APK" "$DEST_APK"
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$DEST_APK" --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" "$DEST_APK" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "$TITLE" \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi
