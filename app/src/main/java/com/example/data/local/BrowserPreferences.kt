@@ -2,9 +2,11 @@ package com.example.data.local
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.NewsLanguage
@@ -12,10 +14,12 @@ import com.example.data.model.SearchEngine
 import com.example.data.model.UserAgentMode
 import com.example.data.model.VpnRegion
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.browserPrefsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "yv_tv_browser_preferences"
+    name = "yv_tv_browser_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 data class BrowserPreferencesState(
@@ -42,18 +46,20 @@ class BrowserPreferences(private val context: Context) {
         val HAS_SEEDED_QUICKLINKS = booleanPreferencesKey("has_seeded_quicklinks")
     }
 
-    val preferencesFlow: Flow<BrowserPreferencesState> = context.browserPrefsDataStore.data.map { p ->
-        BrowserPreferencesState(
-            searchEngine = SearchEngine.fromId(p[Keys.SEARCH_ENGINE]),
-            userAgentMode = UserAgentMode.fromId(p[Keys.USER_AGENT_MODE]),
-            adBlockerEnabled = p[Keys.AD_BLOCKER_ENABLED] ?: true,
-            secureModeEnabled = p[Keys.SECURE_MODE_ENABLED] ?: true,
-            kidsModeEnabled = p[Keys.KIDS_MODE_ENABLED] ?: false,
-            newsLanguage = NewsLanguage.fromId(p[Keys.NEWS_LANGUAGE]),
-            vpnRegion = VpnRegion.fromId(p[Keys.VPN_REGION]),
-            hasSeededQuicklinks = p[Keys.HAS_SEEDED_QUICKLINKS] ?: false
-        )
-    }
+    val preferencesFlow: Flow<BrowserPreferencesState> = context.browserPrefsDataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { p ->
+            BrowserPreferencesState(
+                searchEngine = SearchEngine.fromId(p[Keys.SEARCH_ENGINE]),
+                userAgentMode = UserAgentMode.fromId(p[Keys.USER_AGENT_MODE]),
+                adBlockerEnabled = p[Keys.AD_BLOCKER_ENABLED] ?: true,
+                secureModeEnabled = p[Keys.SECURE_MODE_ENABLED] ?: true,
+                kidsModeEnabled = p[Keys.KIDS_MODE_ENABLED] ?: false,
+                newsLanguage = NewsLanguage.fromId(p[Keys.NEWS_LANGUAGE]),
+                vpnRegion = VpnRegion.fromId(p[Keys.VPN_REGION]),
+                hasSeededQuicklinks = p[Keys.HAS_SEEDED_QUICKLINKS] ?: false
+            )
+        }
 
     suspend fun setSearchEngine(engine: SearchEngine) {
         context.browserPrefsDataStore.edit { it[Keys.SEARCH_ENGINE] = engine.id }

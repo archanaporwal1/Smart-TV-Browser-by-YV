@@ -75,7 +75,75 @@ class AdBlockerEngine(private val context: Context) {
         return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
     }
 
+    fun stripTrackingParams(rawUrl: String, stripEnabled: Boolean): String {
+        if (!stripEnabled || rawUrl.isBlank() || !rawUrl.contains("?")) return rawUrl
+        return try {
+            val uri = Uri.parse(rawUrl)
+            val queryNames = uri.queryParameterNames
+            if (queryNames.isEmpty() || queryNames.none { it.lowercase() in TRACKING_QUERY_PARAMS }) {
+                return rawUrl
+            }
+            val builder = uri.buildUpon().clearQuery()
+            for (name in queryNames) {
+                if (name.lowercase() !in TRACKING_QUERY_PARAMS) {
+                    uri.getQueryParameters(name).forEach { value ->
+                        builder.appendQueryParameter(name, value)
+                    }
+                }
+            }
+            builder.build().toString()
+        } catch (_: Exception) {
+            rawUrl
+        }
+    }
+
     companion object {
+        private val TRACKING_QUERY_PARAMS = setOf(
+            "utm_source",
+            "utm_medium",
+            "utm_campaign",
+            "utm_term",
+            "utm_content",
+            "utm_id",
+            "fbclid",
+            "gclid",
+            "dclid",
+            "msclkid",
+            "yclid",
+            "mc_cid",
+            "mc_eid",
+            "igshid",
+            "_hsenc",
+            "_hsmi",
+            "ref_src",
+            "spm"
+        )
+
+        const val COSMETIC_AD_HIDE_JS = """
+            (function() {
+              try {
+                if (document.getElementById('__yv_ad_cosmetic_css')) return;
+                var style = document.createElement('style');
+                style.id = '__yv_ad_cosmetic_css';
+                style.textContent = [
+                  'ins.adsbygoogle',
+                  '[id^="div-gpt-ad"]',
+                  '.taboola-widget',
+                  '#taboola-below-article-thumbnails',
+                  '.OUTBRAIN',
+                  '[data-ad-slot]',
+                  'iframe[src*="doubleclick.net"]',
+                  'iframe[src*="googlesyndication.com"]',
+                  'iframe[src*="taboola.com"]',
+                  'iframe[src*="outbrain.com"]',
+                  '.ad-banner-top',
+                  '.sponsored-ad-slot'
+                ].join(',') + ' { display: none !important; visibility: hidden !important; height: 0 !important; }';
+                (document.head || document.documentElement).appendChild(style);
+              } catch(e) {}
+            })();
+        """
+
         const val ANTI_FINGERPRINTING_JS = """
             (function() {
               try {
@@ -101,5 +169,26 @@ class AdBlockerEngine(private val context: Context) {
               } catch(e) {}
             })();
         """
+
+        private val MEDIA_STREAMING_HOSTS = setOf(
+            "youtube.com",
+            "m.youtube.com",
+            "music.youtube.com",
+            "youtu.be",
+            "youtube-nocookie.com",
+            "googlevideo.com",
+            "ytimg.com",
+            "vimeo.com",
+            "player.vimeo.com",
+            "dailymotion.com",
+            "twitch.tv",
+            "archive.org"
+        )
+
+        fun isMediaStreamingHost(host: String?): Boolean {
+            if (host.isNullOrBlank()) return false
+            val clean = host.trim().lowercase().removePrefix("www.")
+            return MEDIA_STREAMING_HOSTS.any { clean == it || clean.endsWith(".$it") }
+        }
     }
 }

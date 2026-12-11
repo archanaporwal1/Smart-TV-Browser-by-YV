@@ -3,41 +3,48 @@ package com.example.ui.overlays
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,14 +60,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.local.BookmarkEntity
 import com.example.data.local.BrowserPreferencesState
-import com.example.data.local.HistoryEntity
 import com.example.data.model.BrowserTab
 import com.example.data.model.SearchEngine
 import com.example.data.model.UserAgentMode
 import com.example.data.model.VpnRegion
 import com.example.ui.PinPromptMode
+import com.example.ui.components.SearchEngineBrandLogo
 import com.example.ui.components.TvClickButton
 import com.example.ui.components.TvClickIconButton
 import com.example.ui.components.TvClickSurface
@@ -79,32 +85,36 @@ import com.example.ui.theme.TheaterVoid
 import com.example.vpn.VpnStatus
 
 @Composable
-private fun ModalScrim(
+internal fun ModalScrim(
     onDismiss: () -> Unit,
     alignment: Alignment = Alignment.Center,
     content: @Composable () -> Unit
 ) {
     BackHandler { onDismiss() }
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.72f))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onDismiss
-            )
-            .padding(32.dp),
-        contentAlignment = alignment
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .pointerInput(onDismiss) {
+                detectTapGestures { onDismiss() }
+            }
     ) {
+        val hPad = if (maxWidth < 600.dp) 14.dp else 32.dp
+        val vPad = if (maxHeight < 520.dp) 12.dp else 20.dp
         Box(
-            modifier = Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = hPad, vertical = vPad),
+            contentAlignment = alignment
         ) {
-            content()
+            Box(
+                modifier = Modifier.pointerInput(Unit) {
+                    detectTapGestures { }
+                }
+            ) {
+                content()
+            }
         }
     }
 }
@@ -113,66 +123,196 @@ private fun ModalScrim(
 fun TabSwitcherDialog(
     tabs: List<BrowserTab>,
     activeTabId: String,
+    recentlyClosedCount: Int = 0,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (incognito: Boolean) -> Unit,
+    onReopenClosedTab: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
     ModalScrim(onDismiss = onDismiss) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
-                .widthIn(min = 520.dp, max = 720.dp)
+                .fillMaxWidth()
+                .widthIn(max = 680.dp)
+                .heightIn(max = 520.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(1.5.dp, SubtleBorder, RoundedCornerShape(20.dp))
-                .padding(24.dp)
-                .testTag("tab_switcher_dialog"),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(20.dp)
+                .testTag("tab_switcher_dialog")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Open Tabs (${tabs.size})", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvClickButton(
-                        onClick = { onNewTab(false) },
-                        containerColor = ElectricCyan,
-                        contentColor = TheaterVoid,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .focusRequester(focusRequester)
-                            .testTag("new_tab_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(" New Tab", fontWeight = FontWeight.Bold)
+            val narrowHeader = maxWidth < 580.dp
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (narrowHeader) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Open Tabs (${tabs.size})",
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CrispWhite,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
+                            TvClickIconButton(
+                                onClick = onDismiss,
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CrispWhite,
+                                focusedContainerColor = ElectricCyan,
+                                focusedContentColor = TheaterVoid,
+                                revealLabel = "Close",
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("tab_switcher_close_button")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close Tab Switcher")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TvClickButton(
+                                onClick = { onNewTab(false) },
+                                containerColor = ElectricCyan,
+                                contentColor = TheaterVoid,
+                                focusedContainerColor = CrispWhite,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .focusRequester(focusRequester)
+                                    .testTag("new_tab_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" New Tab", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            TvClickButton(
+                                onClick = { onNewTab(true) },
+                                containerColor = IncognitoPurple.copy(alpha = 0.22f),
+                                contentColor = IncognitoPurple,
+                                focusedContainerColor = IncognitoPurple,
+                                focusedContentColor = TheaterVoid,
+                                borderColor = IncognitoPurple.copy(alpha = 0.5f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("new_incognito_tab_button")
+                            ) {
+                                Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Incognito", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
                     }
-                    TvClickButton(
-                        onClick = { onNewTab(true) },
-                        containerColor = IncognitoPurple.copy(alpha = 0.22f),
-                        contentColor = IncognitoPurple,
-                        focusedContainerColor = IncognitoPurple,
-                        focusedContentColor = TheaterVoid,
-                        borderColor = IncognitoPurple.copy(alpha = 0.5f),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("new_incognito_tab_button")
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(" Incognito", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Open Tabs (${tabs.size})",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CrispWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp)
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (recentlyClosedCount > 0) {
+                                TvClickButton(
+                                    onClick = onReopenClosedTab,
+                                    containerColor = TheaterSurfaceElevated,
+                                    contentColor = GoldAccent,
+                                    focusedContainerColor = GoldAccent,
+                                    focusedContentColor = TheaterVoid,
+                                    borderColor = GoldAccent.copy(alpha = 0.55f),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("reopen_closed_tab_button")
+                                ) {
+                                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Text(" Reopen ($recentlyClosedCount)", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            TvClickButton(
+                                onClick = { onNewTab(false) },
+                                containerColor = ElectricCyan,
+                                contentColor = TheaterVoid,
+                                focusedContainerColor = CrispWhite,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .focusRequester(focusRequester)
+                                    .testTag("new_tab_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" New Tab", fontWeight = FontWeight.Bold)
+                            }
+                            TvClickButton(
+                                onClick = { onNewTab(true) },
+                                containerColor = IncognitoPurple.copy(alpha = 0.22f),
+                                contentColor = IncognitoPurple,
+                                focusedContainerColor = IncognitoPurple,
+                                focusedContentColor = TheaterVoid,
+                                borderColor = IncognitoPurple.copy(alpha = 0.5f),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("new_incognito_tab_button")
+                            ) {
+                                Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Incognito", fontWeight = FontWeight.Bold)
+                            }
+                            TvClickIconButton(
+                                onClick = onDismiss,
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CrispWhite,
+                                focusedContainerColor = ElectricCyan,
+                                focusedContentColor = TheaterVoid,
+                                revealLabel = "Close",
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("tab_switcher_close_button")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close Tab Switcher")
+                            }
+                        }
                     }
                 }
-            }
+                if (narrowHeader && recentlyClosedCount > 0) {
+                    TvClickButton(
+                        onClick = onReopenClosedTab,
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = GoldAccent,
+                        focusedContainerColor = GoldAccent,
+                        focusedContentColor = TheaterVoid,
+                        borderColor = GoldAccent.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("reopen_closed_tab_button")
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(" Reopen Closed Tab ($recentlyClosedCount)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
 
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.height(300.dp)
-            ) {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.heightIn(max = 320.dp)
+                ) {
                 items(tabs, key = { it.id }) { tab ->
                     val isActive = tab.id == activeTabId
                     Row(
@@ -202,20 +342,39 @@ fun TabSwitcherDialog(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 if (tab.isIncognito) {
-                                    Icon(Icons.Default.VisibilityOff, contentDescription = "Incognito Tab", tint = IncognitoPurple)
+                                    Icon(
+                                        imageVector = Icons.Default.VisibilityOff,
+                                        contentDescription = "Incognito Tab",
+                                        tint = LocalContentColor.current
+                                    )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(tab.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(
                                         text = tab.url.ifBlank { "Home Hub" },
                                         fontSize = 13.sp,
-                                        color = MutedSlate,
+                                        color = LocalContentColor.current.copy(alpha = 0.72f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                if (tab.zoomPercent != 100) {
+                                    Box(
+                                        modifier = Modifier
+                                            .background(TheaterVoid.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("${tab.zoomPercent}%", fontSize = 12.sp, color = GoldAccent, fontWeight = FontWeight.Bold)
+                                    }
+                                }
                                 if (tab.blockedCount > 0) {
-                                    Text("${tab.blockedCount} ads", fontSize = 12.sp, color = EmeraldShield, fontWeight = FontWeight.Bold)
+                                    Box(
+                                        modifier = Modifier
+                                            .background(TheaterVoid.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text("${tab.blockedCount} ads", fontSize = 12.sp, color = EmeraldShield, fontWeight = FontWeight.Bold)
+                                    }
                                 }
                             }
                         }
@@ -234,6 +393,7 @@ fun TabSwitcherDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -246,16 +406,50 @@ fun SearchEnginePickerDialog(
     ModalScrim(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
-                .widthIn(min = 420.dp, max = 520.dp)
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(1.5.dp, SubtleBorder, RoundedCornerShape(20.dp))
-                .padding(24.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp)
                 .testTag("search_engine_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Choose Search Engine", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Choose Search Engine",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CrispWhite,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp)
+                )
+                TvClickIconButton(
+                    onClick = onDismiss,
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    revealLabel = "Close",
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("search_engine_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close Search Engine Picker")
+                }
+            }
             SearchEngine.entries.forEach { engine ->
                 val selected = engine == activeEngine
+                val engineHost = when (engine) {
+                    SearchEngine.GOOGLE -> "google.com"
+                    SearchEngine.BING -> "bing.com"
+                    SearchEngine.YAHOO -> "search.yahoo.com"
+                }
                 TvClickSurface(
                     onClick = { onSelectEngine(engine) },
                     shape = RoundedCornerShape(12.dp),
@@ -268,7 +462,7 @@ fun SearchEnginePickerDialog(
                     borderWidth = 1.5.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(60.dp)
                         .testTag("engine_option_${engine.id}")
                 ) {
                     Row(
@@ -278,9 +472,22 @@ fun SearchEnginePickerDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(engine.displayName, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SearchEngineBrandLogo(engine = engine, size = 28.dp)
+                            Column {
+                                Text(engine.displayName, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = engineHost,
+                                    fontSize = 12.sp,
+                                    color = LocalContentColor.current.copy(alpha = 0.72f)
+                                )
+                            }
+                        }
                         if (selected) {
-                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = GoldAccent)
+                            Icon(Icons.Default.Check, contentDescription = "Selected", tint = LocalContentColor.current)
                         }
                     }
                 }
@@ -301,54 +508,136 @@ fun VpnControlDialog(
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
 
     ModalScrim(onDismiss = onDismiss) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
-                .widthIn(min = 480.dp, max = 600.dp)
+                .fillMaxWidth()
+                .widthIn(max = 580.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(1.5.dp, SubtleBorder, RoundedCornerShape(20.dp))
-                .padding(24.dp)
-                .testTag("vpn_dialog"),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp)
+                .testTag("vpn_dialog")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.VpnKey,
-                        contentDescription = null,
-                        tint = if (vpnStatus.isConnected) EmeraldShield else GoldAccent
-                    )
-                    Column {
-                        Text("Built-in VPN Shield", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                        Text(vpnStatus.statusDetail, fontSize = 13.sp, color = if (vpnStatus.isConnected) EmeraldShield else MutedSlate)
+            val narrowHeader = maxWidth < 460.dp
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (narrowHeader) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.VpnKey,
+                                    contentDescription = null,
+                                    tint = if (vpnStatus.isConnected) EmeraldShield else GoldAccent
+                                )
+                                Column {
+                                    Text("Built-in VPN Shield", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                                    Text(vpnStatus.statusDetail, fontSize = 13.sp, color = if (vpnStatus.isConnected) EmeraldShield else MutedSlate)
+                                }
+                            }
+                            TvClickIconButton(
+                                onClick = onDismiss,
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CrispWhite,
+                                focusedContainerColor = ElectricCyan,
+                                focusedContentColor = TheaterVoid,
+                                revealLabel = "Close",
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("vpn_close_button")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close VPN Dialog")
+                            }
+                        }
+                        TvClickButton(
+                            onClick = onToggleVpn,
+                            containerColor = if (vpnStatus.isConnected) CoralDanger else EmeraldShield,
+                            contentColor = TheaterVoid,
+                            focusedContainerColor = CrispWhite,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .focusRequester(focusRequester)
+                                .testTag("vpn_toggle_button")
+                        ) {
+                            Text(
+                                text = if (vpnStatus.isConnected) "Disconnect" else "Connect VPN",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VpnKey,
+                                contentDescription = null,
+                                tint = if (vpnStatus.isConnected) EmeraldShield else GoldAccent
+                            )
+                            Column {
+                                Text("Built-in VPN Shield", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                                Text(vpnStatus.statusDetail, fontSize = 13.sp, color = if (vpnStatus.isConnected) EmeraldShield else MutedSlate)
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TvClickButton(
+                                onClick = onToggleVpn,
+                                containerColor = if (vpnStatus.isConnected) CoralDanger else EmeraldShield,
+                                contentColor = TheaterVoid,
+                                focusedContainerColor = CrispWhite,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .focusRequester(focusRequester)
+                                    .testTag("vpn_toggle_button")
+                            ) {
+                                Text(
+                                    text = if (vpnStatus.isConnected) "Disconnect" else "Connect VPN",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            TvClickIconButton(
+                                onClick = onDismiss,
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CrispWhite,
+                                focusedContainerColor = ElectricCyan,
+                                focusedContentColor = TheaterVoid,
+                                revealLabel = "Close",
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("vpn_close_button")
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = "Close VPN Dialog")
+                            }
+                        }
                     }
                 }
 
-                TvClickButton(
-                    onClick = onToggleVpn,
-                    containerColor = if (vpnStatus.isConnected) CoralDanger else EmeraldShield,
-                    contentColor = TheaterVoid,
-                    focusedContainerColor = CrispWhite,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .focusRequester(focusRequester)
-                        .testTag("vpn_toggle_button")
-                ) {
-                    Text(
-                        text = if (vpnStatus.isConnected) "Disconnect" else "Connect VPN",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Text("Server Region (Local VpnService Scaffold)", fontSize = 14.sp, color = MutedSlate)
+                Text("Server Region (Local VpnService Scaffold)", fontSize = 14.sp, color = MutedSlate)
 
             VpnRegion.entries.forEach { region ->
                 val isSelected = region == selectedRegion
@@ -365,6 +654,7 @@ fun VpnControlDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
+                        .testTag("vpn_region_${region.name.lowercase()}")
                 ) {
                     Row(
                         modifier = Modifier
@@ -374,10 +664,11 @@ fun VpnControlDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(region.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(region.pingHint, fontSize = 13.sp, color = GoldAccent)
+                        Text(region.pingHint, fontSize = 13.sp, color = LocalContentColor.current.copy(alpha = 0.78f))
                     }
                 }
             }
+        }
         }
     }
 }
@@ -396,105 +687,186 @@ fun SettingsDialog(
     onDismiss: () -> Unit
 ) {
     ModalScrim(onDismiss = onDismiss) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
-                .widthIn(min = 540.dp, max = 660.dp)
+                .fillMaxWidth()
+                .widthIn(max = 640.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(1.5.dp, SubtleBorder, RoundedCornerShape(20.dp))
-                .padding(24.dp)
-                .testTag("settings_dialog"),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp)
+                .testTag("settings_dialog")
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Browser & Privacy Settings", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                TvClickIconButton(
-                    onClick = onDismiss,
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CrispWhite,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier.size(48.dp)
+            val compactDialog = maxWidth < 460.dp
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close Settings")
-                }
-            }
-
-            Text("User-Agent Profile", fontSize = 14.sp, color = MutedSlate)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                UserAgentMode.entries.forEach { mode ->
-                    val selected = mode == preferences.userAgentMode
-                    TvClickButton(
-                        onClick = { onSelectUserAgent(mode) },
-                        containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
-                        contentColor = if (selected) TheaterVoid else CrispWhite,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid,
+                    Text(
+                        text = "Browser & Privacy Settings",
+                        fontSize = if (compactDialog) 19.sp else 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CrispWhite,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .padding(end = 12.dp)
+                    )
+                    TvClickIconButton(
+                        onClick = onDismiss,
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = CrispWhite,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
+                        revealLabel = "Close",
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("settings_close_button")
                     ) {
-                        Text(mode.displayName, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Default.Close, contentDescription = "Close Settings")
                     }
                 }
-            }
 
-            SettingToggleRow(
-                title = "Ad & Tracker Blocker",
-                subtitle = "Blocks third-party ad networks and popup windows",
-                enabled = preferences.adBlockerEnabled,
-                onClick = { onToggleAdBlocker(!preferences.adBlockerEnabled) }
-            )
-
-            SettingToggleRow(
-                title = "Secure Mode",
-                subtitle = "Blocks 3rd-party cookies, upgrades HTTP to HTTPS, and injects anti-fingerprinting JS",
-                enabled = preferences.secureModeEnabled,
-                onClick = { onToggleSecureMode(!preferences.secureModeEnabled) }
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvClickButton(
-                    onClick = if (hasIncognitoPin) onClearIncognitoPin else onOpenSetIncognitoPin,
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = IncognitoPurple,
-                    focusedContainerColor = IncognitoPurple,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(if (hasIncognitoPin) " Remove Incognito PIN" else " Set Incognito PIN", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text("User-Agent Profile", fontSize = 14.sp, color = MutedSlate)
+                if (compactDialog) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        UserAgentMode.entries.forEach { mode ->
+                            val selected = mode == preferences.userAgentMode
+                            TvClickButton(
+                                onClick = { onSelectUserAgent(mode) },
+                                containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
+                                contentColor = if (selected) TheaterVoid else CrispWhite,
+                                focusedContainerColor = CrispWhite,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text(mode.displayName, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        UserAgentMode.entries.forEach { mode ->
+                            val selected = mode == preferences.userAgentMode
+                            TvClickButton(
+                                onClick = { onSelectUserAgent(mode) },
+                                containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
+                                contentColor = if (selected) TheaterVoid else CrispWhite,
+                                focusedContainerColor = CrispWhite,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Text(mode.displayName, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                 }
 
-                TvClickButton(
-                    onClick = onClearHistory,
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CrispWhite,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text("Clear History", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
+                SettingToggleRow(
+                    title = "Ad & Tracker Blocker",
+                    subtitle = "Blocks third-party ad networks and popup windows",
+                    enabled = preferences.adBlockerEnabled,
+                    onClick = { onToggleAdBlocker(!preferences.adBlockerEnabled) },
+                    modifier = Modifier.testTag("settings_adblocker_toggle")
+                )
 
-                TvClickButton(
-                    onClick = onClearCacheAndCookies,
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CoralDanger,
-                    focusedContainerColor = CoralDanger,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text("Wipe Cache", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                SettingToggleRow(
+                    title = "Secure Mode",
+                    subtitle = "Blocks 3rd-party cookies, upgrades HTTP to HTTPS, and injects anti-fingerprinting JS",
+                    enabled = preferences.secureModeEnabled,
+                    onClick = { onToggleSecureMode(!preferences.secureModeEnabled) },
+                    modifier = Modifier.testTag("settings_secure_mode_toggle")
+                )
+
+                if (compactDialog) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TvClickButton(
+                            onClick = if (hasIncognitoPin) onClearIncognitoPin else onOpenSetIncognitoPin,
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = IncognitoPurple,
+                            focusedContainerColor = IncognitoPurple,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(if (hasIncognitoPin) " Remove Incognito PIN" else " Set Incognito PIN", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TvClickButton(
+                                onClick = onClearHistory,
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CrispWhite,
+                                focusedContainerColor = ElectricCyan,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Text("Clear History", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            TvClickButton(
+                                onClick = onClearCacheAndCookies,
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CoralDanger,
+                                focusedContainerColor = CoralDanger,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Text("Wipe Cache", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TvClickButton(
+                            onClick = if (hasIncognitoPin) onClearIncognitoPin else onOpenSetIncognitoPin,
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = IncognitoPurple,
+                            focusedContainerColor = IncognitoPurple,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(if (hasIncognitoPin) " Remove Incognito PIN" else " Set Incognito PIN", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        TvClickButton(
+                            onClick = onClearHistory,
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text("Clear History", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        TvClickButton(
+                            onClick = onClearCacheAndCookies,
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CoralDanger,
+                            focusedContainerColor = CoralDanger,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text("Wipe Cache", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }
@@ -506,7 +878,8 @@ private fun SettingToggleRow(
     title: String,
     subtitle: String,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     TvClickSurface(
         onClick = onClick,
@@ -517,7 +890,7 @@ private fun SettingToggleRow(
         focusedContentColor = TheaterVoid,
         borderColor = if (enabled) EmeraldShield else SubtleBorder,
         focusedBorderColor = CrispWhite,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -528,10 +901,13 @@ private fun SettingToggleRow(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                Text(subtitle, fontSize = 12.sp, color = MutedSlate)
+                Text(subtitle, fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.74f))
             }
             Spacer(modifier = Modifier.width(12.dp))
             Row(
+                modifier = Modifier
+                    .background(TheaterVoid.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -539,165 +915,15 @@ private fun SettingToggleRow(
                     imageVector = Icons.Default.Shield,
                     contentDescription = null,
                     tint = if (enabled) EmeraldShield else MutedSlate,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = if (enabled) "ON" else "OFF",
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (enabled) EmeraldShield else MutedSlate
                 )
             }
-        }
-    }
-}
-
-@Composable
-fun BookmarksAndHistoryDrawer(
-    bookmarks: List<BookmarkEntity>,
-    history: List<HistoryEntity>,
-    onOpenUrl: (String) -> Unit,
-    onDeleteBookmark: (Long) -> Unit,
-    onDeleteHistory: (Long) -> Unit,
-    onClearHistory: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var activeTab by remember { mutableIntStateOf(0) }
-
-    ModalScrim(onDismiss = onDismiss, alignment = Alignment.CenterEnd) {
-        Column(
-            modifier = Modifier
-                .width(440.dp)
-                .fillMaxHeight()
-                .background(TheaterSurface, RoundedCornerShape(20.dp))
-                .border(1.5.dp, SubtleBorder, RoundedCornerShape(20.dp))
-                .padding(20.dp)
-                .testTag("bookmarks_history_drawer"),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Library", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                TvClickIconButton(
-                    onClick = onDismiss,
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CrispWhite,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close Drawer")
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvClickButton(
-                    onClick = { activeTab = 0 },
-                    containerColor = if (activeTab == 0) ElectricCyan else TheaterSurfaceElevated,
-                    contentColor = if (activeTab == 0) TheaterVoid else CrispWhite,
-                    focusedContainerColor = CrispWhite,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text("Bookmarks (${bookmarks.size})", fontWeight = FontWeight.SemiBold)
-                }
-                TvClickButton(
-                    onClick = { activeTab = 1 },
-                    containerColor = if (activeTab == 1) ElectricCyan else TheaterSurfaceElevated,
-                    contentColor = if (activeTab == 1) TheaterVoid else CrispWhite,
-                    focusedContainerColor = CrispWhite,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                ) {
-                    Text("History (${history.size})", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            if (activeTab == 1 && history.isNotEmpty()) {
-                TvClickButton(
-                    onClick = onClearHistory,
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CoralDanger,
-                    focusedContainerColor = CoralDanger,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                ) {
-                    Text("Clear All History", fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                if (activeTab == 0) {
-                    items(bookmarks, key = { it.id }) { bm ->
-                        LibraryRow(
-                            title = bm.title,
-                            url = bm.url,
-                            onOpen = { onOpenUrl(bm.url) },
-                            onDelete = { onDeleteBookmark(bm.id) }
-                        )
-                    }
-                } else {
-                    items(history, key = { it.id }) { item ->
-                        LibraryRow(
-                            title = item.title,
-                            url = item.url,
-                            onOpen = { onOpenUrl(item.url) },
-                            onDelete = { onDeleteHistory(item.id) }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LibraryRow(
-    title: String,
-    url: String,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TvClickSurface(
-            onClick = onOpen,
-            shape = RoundedCornerShape(10.dp),
-            containerColor = TheaterSurfaceElevated,
-            contentColor = CrispWhite,
-            focusedContainerColor = ElectricCyan,
-            focusedContentColor = TheaterVoid,
-            modifier = Modifier.weight(1f)
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(url, fontSize = 12.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        TvClickIconButton(
-            onClick = onDelete,
-            containerColor = TheaterSurfaceElevated,
-            contentColor = CoralDanger,
-            focusedContainerColor = CoralDanger,
-            focusedContentColor = TheaterVoid,
-            modifier = Modifier.size(48.dp)
-        ) {
-            Icon(Icons.Default.Delete, contentDescription = "Delete item", modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -716,6 +942,7 @@ fun PinEntryDialog(
     val (title, subtitle, accent) = when (mode) {
         PinPromptMode.SET_KIDS_PIN -> Triple("Set 4-Digit Kids Mode PIN", "Required to exit Kids Safe Mode later", KidsTeal)
         PinPromptMode.UNLOCK_KIDS_MODE -> Triple("Unlock Kids Safe Mode", "Enter your 4-digit parent PIN", KidsTeal)
+        PinPromptMode.AUTHORIZE_PARENT_ACCESS -> Triple("Parent PIN Required", "Enter your 4-digit parent PIN to access protected controls", KidsTeal)
         PinPromptMode.SET_INCOGNITO_PIN -> Triple("Set Incognito PIN Lock", "Protect private browsing tabs with a 4-digit PIN", IncognitoPurple)
         PinPromptMode.UNLOCK_INCOGNITO -> Triple("Enter Incognito PIN", "Unlock Incognito browsing mode", IncognitoPurple)
     }
@@ -723,19 +950,47 @@ fun PinEntryDialog(
     ModalScrim(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
-                .width(420.dp)
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(1.5.dp, accent, RoundedCornerShape(20.dp))
-                .padding(24.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp)
                 .testTag("pin_entry_dialog"),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-            Text(subtitle, fontSize = 14.sp, color = MutedSlate)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                    Text(subtitle, fontSize = 13.sp, color = MutedSlate)
+                }
+                TvClickIconButton(
+                    onClick = onDismiss,
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    revealLabel = "Close",
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("pin_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close PIN Entry")
+                }
+            }
 
             // 4-dot PIN indicator
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 repeat(4) { index ->
                     val filled = index < pinDigits.length
                     Box(
@@ -764,9 +1019,15 @@ fun PinEntryDialog(
                 listOf("CLR", "0", "DEL")
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 rows.forEachIndexed { rIdx, row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         row.forEachIndexed { cIdx, key ->
                             val mod = if (rIdx == 0 && cIdx == 0) {
                                 Modifier.focusRequester(firstKeyFocus)
@@ -792,7 +1053,8 @@ fun PinEntryDialog(
                                 focusedContainerColor = ElectricCyan,
                                 focusedContentColor = TheaterVoid,
                                 modifier = mod
-                                    .size(width = 96.dp, height = 48.dp)
+                                    .weight(1f)
+                                    .height(48.dp)
                                     .testTag("pin_key_$key")
                             ) {
                                 if (key == "DEL") {
@@ -819,6 +1081,7 @@ fun PinEntryDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("pin_cancel_button")
                 ) {
                     Text("Cancel")
                 }
@@ -832,6 +1095,7 @@ fun PinEntryDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("pin_confirm_button")
                 ) {
                     Text("Confirm", fontWeight = FontWeight.Bold)
                 }
@@ -851,14 +1115,43 @@ fun AddQuicklinkDialog(
     ModalScrim(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
-                .width(480.dp)
+                .fillMaxWidth()
+                .widthIn(max = 520.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(1.5.dp, SubtleBorder, RoundedCornerShape(20.dp))
-                .padding(24.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(22.dp)
                 .testTag("add_quicklink_dialog"),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Pin Quicklink", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Pin Quicklink",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CrispWhite,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
+                TvClickIconButton(
+                    onClick = onDismiss,
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    revealLabel = "Close",
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("add_quicklink_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close Add Quicklink")
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Title", fontSize = 14.sp, color = MutedSlate)
@@ -878,7 +1171,9 @@ fun AddQuicklinkDialog(
                         singleLine = true,
                         textStyle = TextStyle(color = CrispWhite, fontSize = 15.sp),
                         cursorBrush = SolidColor(ElectricCyan),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quicklink_title_input")
                     )
                 }
             }
@@ -901,7 +1196,9 @@ fun AddQuicklinkDialog(
                         singleLine = true,
                         textStyle = TextStyle(color = CrispWhite, fontSize = 15.sp),
                         cursorBrush = SolidColor(ElectricCyan),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("quicklink_url_input")
                     )
                 }
             }
@@ -919,6 +1216,7 @@ fun AddQuicklinkDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("quicklink_cancel_button")
                 ) {
                     Text("Cancel")
                 }
@@ -932,6 +1230,7 @@ fun AddQuicklinkDialog(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .testTag("quicklink_confirm_button")
                 ) {
                     Text("Pin to Hub", fontWeight = FontWeight.Bold)
                 }

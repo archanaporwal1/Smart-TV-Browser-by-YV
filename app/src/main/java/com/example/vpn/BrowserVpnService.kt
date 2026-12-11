@@ -46,18 +46,18 @@ class BrowserVpnService : VpnService() {
         disconnectTunnel()
         ensureNotificationChannel()
 
-        val notification = buildNotification(region)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
-
         try {
+            val notification = buildNotification(region)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+
             val builder = Builder()
                 .setSession("Smart TV Browser YV (${region.label})")
                 .setMtu(1500)
@@ -90,11 +90,13 @@ class BrowserVpnService : VpnService() {
     private fun disconnectTunnel() {
         runCatching { tunnelInterface?.close() }
         tunnelInterface = null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+            }
         }
         _vpnStatus.value = _vpnStatus.value.copy(
             isConnected = false,
@@ -132,7 +134,7 @@ class BrowserVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_vpn_shield)
             .setContentTitle(getString(R.string.vpn_notification_title))
             .setContentText("Region: ${region.label} • DNS Privacy Shield")
             .setContentIntent(openIntent)

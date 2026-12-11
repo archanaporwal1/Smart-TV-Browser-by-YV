@@ -68,27 +68,27 @@ enum class VideoCategory(val id: String, val label: String, val rssFeedUrl: Stri
     TRENDING(
         id = "TRENDING",
         label = "YT Trending",
-        rssFeedUrl = "https://www.youtube.com/feed/trending?gl=IN"
+        rssFeedUrl = "https://www.youtube.com/feeds/videos.xml?playlist_id=PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-"
     ),
     SPORTS(
         id = "SPORTS",
         label = "Sports",
-        rssFeedUrl = "https://www.youtube.com/feed/trending?bp=4gIcGhpnYW1pbmdfY29ycHVzX21vc3RfcG9wdWxhcg%3D%3D&gl=IN"
+        rssFeedUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=UCiWLfSweyRNmLpgEHekhoAg"
     ),
     COMEDY(
         id = "COMEDY",
         label = "Comedy",
-        rssFeedUrl = "https://www.youtube.com/feed/trending?bp=4gINGgt5dG1hX2NoYXJ0cw%3D%3D&gl=IN"
+        rssFeedUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=UCqFzWxSCi39LnW1JKFR3efg"
     ),
     ENTERTAINMENT(
         id = "ENTERTAINMENT",
         label = "Entertainment",
-        rssFeedUrl = "https://www.youtube.com/feed/trending?bp=4gIKGgh0cmVuZGluZw%3D%3D&gl=IN"
+        rssFeedUrl = "https://www.youtube.com/feeds/videos.xml?channel_id=UCZSNzBgFub_WWil6TOTYwAg"
     ),
     KIDS(
         id = "KIDS",
         label = "Kids",
-        rssFeedUrl = "https://archive.org/services/collection-rss.php?collection=animationandcartoons"
+        rssFeedUrl = "https://archive.org/services/collection-rss.php?collection=classic_cartoons"
     )
 }
 
@@ -166,7 +166,27 @@ data class BrowserTab(
     val canGoForward: Boolean = false,
     val isLoading: Boolean = false,
     val loadProgress: Int = 0,
-    val blockedCount: Int = 0
+    val blockedCount: Int = 0,
+    val zoomPercent: Int = 100
+)
+
+data class WebSafetyAlert(
+    val tabId: String,
+    val url: String,
+    val reason: String,
+    val isSslWarning: Boolean = false,
+    val allowUnsafeProceed: Boolean = false
+)
+
+data class WebLoadFailure(
+    val tabId: String,
+    val url: String,
+    val description: String
+)
+
+data class LinkContextInfo(
+    val url: String,
+    val label: String = ""
 )
 
 data class VideoFeedItem(
@@ -267,12 +287,56 @@ object SmartOmniboxResolver {
         }
     }
 
+    fun normalizeUrlForMatch(url: String?): String {
+        if (url.isNullOrBlank()) return ""
+        val trimmed = url.trim()
+        return try {
+            val parsed = Uri.parse(trimmed)
+            val scheme = (parsed.scheme ?: "https").lowercase()
+            val host = (parsed.host ?: "").lowercase().removePrefix("www.")
+            if (host.isEmpty()) return trimmed.lowercase().trimEnd('/')
+            val port = if (parsed.port != -1) ":${parsed.port}" else ""
+            val path = (parsed.encodedPath ?: "").trimEnd('/')
+            val query = parsed.encodedQuery?.takeIf { it.isNotBlank() }?.let { "?$it" } ?: ""
+            "$scheme://$host$port$path$query"
+        } catch (_: Exception) {
+            trimmed.lowercase().trimEnd('/')
+        }
+    }
+
     fun extractHost(url: String?): String {
         if (url.isNullOrBlank()) return ""
         return try {
             Uri.parse(url).host.orEmpty().lowercase().removePrefix("www.")
         } catch (_: Exception) {
             ""
+        }
+    }
+
+    fun extractYouTubeVideoId(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return try {
+            val uri = Uri.parse(url.trim())
+            val host = uri.host.orEmpty().lowercase().removePrefix("www.").removePrefix("m.")
+            val candidate = when {
+                host == "youtu.be" -> uri.pathSegments.firstOrNull()
+                host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com") -> {
+                    val vParam = uri.getQueryParameter("v")
+                    if (!vParam.isNullOrBlank()) {
+                        vParam
+                    } else {
+                        val segments = uri.pathSegments
+                        when {
+                            segments.size >= 2 && segments[0] in listOf("embed", "shorts", "live", "v") -> segments[1]
+                            else -> null
+                        }
+                    }
+                }
+                else -> null
+            }?.trim()
+            candidate?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{6,20}")) }
+        } catch (_: Exception) {
+            null
         }
     }
 }

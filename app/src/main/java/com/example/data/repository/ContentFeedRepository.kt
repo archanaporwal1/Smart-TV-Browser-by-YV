@@ -134,7 +134,7 @@ class ContentFeedRepository {
 
                 result.add(
                     NewsArticle(
-                        id = "yv_wp_${obj.optLong("id", i.toLong())}_${link.hashCode()}",
+                        id = "yv_wp_${obj.optLong("id", i.toLong())}_${i}_${link.hashCode()}",
                         title = title,
                         source = authorName,
                         publishedAt = date,
@@ -314,28 +314,39 @@ class ContentFeedRepository {
         withContext(Dispatchers.IO) {
             runCatching {
                 if (category != VideoCategory.KIDS) {
-                    // 1. Fetch live YouTube Trending page & extract ytInitialData videoRenderer items
-                    val ytHtml = fetchUrlText(
-                        url = category.rssFeedUrl,
-                        userAgent = DESKTOP_UA,
-                        extraCookie = "CONSENT=YES+cb.20210328-17-p0.en+FX+667"
-                    )
-                    val ytVideos = parseYouTubeTrendingHtml(ytHtml, category)
-                    if (ytVideos.isNotEmpty()) {
-                        return@runCatching ytVideos
+                    val primaryUrl = category.rssFeedUrl
+                    if (primaryUrl.contains("/feeds/videos.xml", ignoreCase = true)) {
+                        val atomXml = fetchUrlText(primaryUrl)
+                        val atomVideos = parseYouTubeAtomXml(atomXml, category)
+                        if (atomVideos.isNotEmpty()) {
+                            return@runCatching atomVideos
+                        }
+                    } else {
+                        val ytHtml = fetchUrlText(
+                            url = primaryUrl,
+                            userAgent = DESKTOP_UA,
+                            extraCookie = "CONSENT=YES+cb.20210328-17-p0.en+FX+667"
+                        )
+                        val ytVideos = parseYouTubeTrendingHtml(ytHtml, category)
+                        if (ytVideos.isNotEmpty()) {
+                            return@runCatching ytVideos
+                        }
                     }
 
-                    // 2. Fallback to YouTube official public Atom playlist feeds
-                    val ytPlaylistUrl = when (category) {
-                        VideoCategory.TRENDING -> "https://www.youtube.com/feeds/videos.xml?playlist_id=PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-"
-                        VideoCategory.SPORTS -> "https://www.youtube.com/feeds/videos.xml?channel_id=UCEgdi0XIXXZ-qJOFPf4JSKw"
-                        VideoCategory.COMEDY -> "https://www.youtube.com/feeds/videos.xml?playlist_id=PLrEnWoR732-BHrPp_Pm8_VleD68f9s14-"
-                        else -> "https://www.youtube.com/feeds/videos.xml?channel_id=UC-9-kyTW8ZkZNDHQJ6FgpwQ"
+                    // Secondary verified YouTube Atom feeds per category
+                    val fallbackAtomUrl = when (category) {
+                        VideoCategory.TRENDING -> "https://www.youtube.com/feeds/videos.xml?channel_id=UCBR8-60-B28hp2BmDPdntcQ"
+                        VideoCategory.SPORTS -> "https://www.youtube.com/feeds/videos.xml?channel_id=UCWJ2lWNubArHWmf3FIHbfcQ"
+                        VideoCategory.COMEDY -> "https://www.youtube.com/feeds/videos.xml?channel_id=UCUsN5ZwHx2kILm84-jPDeXw"
+                        VideoCategory.ENTERTAINMENT -> "https://www.youtube.com/feeds/videos.xml?channel_id=UCq-Fj5jknLsUf-MWSy4_brA"
+                        VideoCategory.KIDS -> ""
                     }
-                    val atomXml = fetchUrlText(ytPlaylistUrl)
-                    val atomVideos = parseYouTubeAtomXml(atomXml, category)
-                    if (atomVideos.isNotEmpty()) {
-                        return@runCatching atomVideos
+                    if (fallbackAtomUrl.isNotBlank()) {
+                        val fallbackXml = fetchUrlText(fallbackAtomUrl)
+                        val fallbackVideos = parseYouTubeAtomXml(fallbackXml, category)
+                        if (fallbackVideos.isNotEmpty()) {
+                            return@runCatching fallbackVideos
+                        }
                     }
                 } else {
                     val xml = fetchUrlText(category.rssFeedUrl)
@@ -343,7 +354,7 @@ class ContentFeedRepository {
                     if (parsed.isNotEmpty()) return@runCatching parsed
                 }
 
-                // 3. Offline/network-restricted fallback to verified open public streams
+                // Offline / restricted-network fallback to verified HTTP 200 public MP4 streams
                 openPublicVideoStreams(category)
             }
         }
@@ -455,6 +466,7 @@ class ContentFeedRepository {
     internal fun parseYouTubeAtomXml(xml: String, category: VideoCategory): List<VideoFeedItem> {
         if (xml.isBlank()) return emptyList()
         val items = mutableListOf<VideoFeedItem>()
+        val seenIds = HashSet<String>()
         val parser = runCatching {
             Xml.newPullParser().apply {
                 setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
@@ -463,6 +475,7 @@ class ContentFeedRepository {
         }.getOrNull() ?: return emptyList()
 
         var inEntry = false
+        var inAuthor = false
         var videoId = ""
         var title = ""
         var author = ""
@@ -478,13 +491,18 @@ class ContentFeedRepository {
                         when {
                             currentTag == "entry" -> {
                                 inEntry = true
+                                inAuthor = false
                                 videoId = ""
                                 title = ""
                                 author = ""
                                 thumbnail = ""
                             }
+                            inEntry && currentTag == "author" -> {
+                                inAuthor = true
+                            }
                             inEntry && currentTag == "media:thumbnail" -> {
-                                thumbnail = parser.getAttributeValue(null, "url").orEmpty()
+                                val thumbUrl = parser.getAttributeValue(null, "url").orEmpty()
+                                if (thumbUrl.isNotBlank()) thumbnail = thumbUrl
                             }
                         }
                     }
@@ -494,16 +512,20 @@ class ContentFeedRepository {
                             when (currentTag) {
                                 "yt:videoid" -> videoId += text
                                 "title" -> title += text
-                                "name" -> if (author.isBlank()) author = text
+                                "name" -> if (inAuthor) author += text
                             }
                         }
                     }
                     XmlPullParser.END_TAG -> {
-                        if (parser.name.equals("entry", ignoreCase = true) && inEntry) {
+                        val endTag = parser.name.orEmpty().lowercase()
+                        if (endTag == "author") {
+                            inAuthor = false
+                        } else if (endTag == "entry" && inEntry) {
                             inEntry = false
+                            inAuthor = false
                             val cleanId = videoId.trim()
                             val cleanTitle = stripHtml(title)
-                            if (cleanId.isNotBlank() && cleanTitle.isNotBlank()) {
+                            if (cleanId.isNotBlank() && cleanTitle.isNotBlank() && seenIds.add(cleanId)) {
                                 items.add(
                                     VideoFeedItem(
                                         id = "yt_atom_${category.id}_$cleanId",
@@ -513,7 +535,7 @@ class ContentFeedRepository {
                                         category = category,
                                         streamUrl = "https://www.youtube.com/watch?v=$cleanId",
                                         thumbnailUrl = thumbnail.ifBlank { "https://i.ytimg.com/vi/$cleanId/hqdefault.jpg" },
-                                        description = "YouTube Trending Feed",
+                                        description = "${category.label} Feed",
                                         youtubeVideoId = cleanId,
                                         watchUrl = "https://www.youtube.com/watch?v=$cleanId"
                                     )
@@ -563,15 +585,20 @@ class ContentFeedRepository {
                             inItem && (currentTag == "enclosure" || currentTag == "media:content") -> {
                                 val urlAttr = parser.getAttributeValue(null, "url").orEmpty()
                                 val typeAttr = parser.getAttributeValue(null, "type").orEmpty()
-                                if (urlAttr.endsWith(".mp4", true) ||
+                                val isPreferredMp4 = urlAttr.endsWith(".mp4", true) ||
+                                    urlAttr.contains("MPEG4", ignoreCase = true) ||
+                                    typeAttr.equals("video/mp4", true) ||
+                                    typeAttr.equals("video/h264", true)
+                                val isPlayableVideo = isPreferredMp4 ||
                                     urlAttr.endsWith(".m3u8", true) ||
                                     typeAttr.startsWith("video/", true)
-                                ) {
+                                if (isPlayableVideo && (mediaUrl.isBlank() || isPreferredMp4)) {
                                     mediaUrl = urlAttr
                                 }
                             }
                             inItem && currentTag == "media:thumbnail" -> {
-                                thumbnail = parser.getAttributeValue(null, "url").orEmpty()
+                                val thumbAttr = parser.getAttributeValue(null, "url").orEmpty()
+                                if (thumbAttr.isNotBlank()) thumbnail = thumbAttr
                             }
                         }
                     }
@@ -588,6 +615,7 @@ class ContentFeedRepository {
                         if (parser.name.equals("item", ignoreCase = true) && inItem) {
                             inItem = false
                             if (title.isNotBlank() && mediaUrl.isNotBlank()) {
+                                val resolvedThumb = thumbnail.ifBlank { extractFirstImageFromHtml(description) }
                                 items.add(
                                     VideoFeedItem(
                                         id = "${category.id}_${items.size}_${mediaUrl.hashCode()}",
@@ -596,7 +624,7 @@ class ContentFeedRepository {
                                         durationLabel = "HD Stream",
                                         category = category,
                                         streamUrl = mediaUrl,
-                                        thumbnailUrl = thumbnail,
+                                        thumbnailUrl = resolvedThumb,
                                         description = stripHtml(description).take(140)
                                     )
                                 )
@@ -636,51 +664,50 @@ class ContentFeedRepository {
             .trim()
     }
 
-    private fun openPublicVideoStreams(category: VideoCategory): List<VideoFeedItem> {
+    internal fun openPublicVideoStreams(category: VideoCategory): List<VideoFeedItem> {
         return when (category) {
             VideoCategory.TRENDING -> listOf(
                 VideoFeedItem(
-                    id = "tr_yt_1",
-                    title = "YouTube Trending India",
-                    channel = "YouTube",
-                    durationLabel = "Live Feed",
+                    id = "tr_1",
+                    title = "Sintel (Open Cinema HD)",
+                    channel = "Blender Studio",
+                    durationLabel = "14:48",
                     category = VideoCategory.TRENDING,
-                    streamUrl = "https://www.youtube.com/feed/trending",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg",
-                    description = "Browse YouTube Trending directly",
-                    watchUrl = "https://www.youtube.com/feed/trending"
+                    streamUrl = "https://archive.org/download/Sintel/sintel-2048-surround.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/Sintel",
+                    description = "Award-winning open-source animated fantasy short film."
                 ),
                 VideoFeedItem(
                     id = "tr_2",
-                    title = "Tears of Steel (4K Cinema)",
-                    channel = "Blender Studio",
-                    durationLabel = "12:14",
+                    title = "Big Buck Bunny (720p HD)",
+                    channel = "Blender Open Movies",
+                    durationLabel = "09:56",
                     category = VideoCategory.TRENDING,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/TearsOfSteel.jpg",
-                    description = "Open-source sci-fi short film in cinema widescreen."
+                    streamUrl = "https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/BigBuckBunny_124",
+                    description = "Open-source animated comedy short tested for 10-foot playback."
                 )
             )
             VideoCategory.SPORTS -> listOf(
                 VideoFeedItem(
                     id = "sp_1",
-                    title = "Subaru Rally Action Highlights",
-                    channel = "Open Sports TV",
-                    durationLabel = "04:12",
+                    title = "Sintel Action Showcase Trailer",
+                    channel = "Open Sports & Cinema",
+                    durationLabel = "00:52",
                     category = VideoCategory.SPORTS,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackOnStreetAndDirt.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/SubaruOutbackOnStreetAndDirt.jpg",
-                    description = "All-terrain motorsport action stream tested for 10-foot playback."
+                    streamUrl = "https://download.blender.org/durian/trailer/sintel_trailer-720p.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/Sintel",
+                    description = "High-bitrate action showcase tested for smooth living room playback."
                 ),
                 VideoFeedItem(
                     id = "sp_2",
-                    title = "Touring Track GT Showcase",
-                    channel = "Motorsport Public Feed",
-                    durationLabel = "02:30",
+                    title = "Nature & Meadow Time-Lapse",
+                    channel = "MDN Open Media",
+                    durationLabel = "00:05",
                     category = VideoCategory.SPORTS,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/WeAreGoingOnBullrun.jpg",
-                    description = "High-speed road rally featurette in HD."
+                    streamUrl = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/CaminandesGranDillama",
+                    description = "Public domain CC0 high-definition sample stream."
                 )
             )
             VideoCategory.COMEDY -> listOf(
@@ -690,41 +717,41 @@ class ContentFeedRepository {
                     channel = "Blender Open Movies",
                     durationLabel = "09:56",
                     category = VideoCategory.COMEDY,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg",
+                    streamUrl = "https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/BigBuckBunny_124",
                     description = "Classic open-source animated comedy short."
                 ),
                 VideoFeedItem(
                     id = "cm_2",
-                    title = "For Bigger Fun",
-                    channel = "TV Comedy Shorts",
-                    durationLabel = "01:00",
+                    title = "Bunny Meadow Clip",
+                    channel = "Open TV Shorts",
+                    durationLabel = "00:10",
                     category = VideoCategory.COMEDY,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ForBiggerFun.jpg",
-                    description = "Lighthearted living-room TV comedy clip."
+                    streamUrl = "https://www.w3schools.com/html/mov_bbb.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/BigBuckBunny_124",
+                    description = "Lighthearted living-room comedy animation clip."
                 )
             )
             VideoCategory.ENTERTAINMENT -> listOf(
                 VideoFeedItem(
                     id = "ent_1",
-                    title = "Tears of Steel (Sci-Fi Film)",
-                    channel = "Blender Studio",
-                    durationLabel = "12:14",
-                    category = VideoCategory.ENTERTAINMENT,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/TearsOfSteel.jpg",
-                    description = "Open-source sci-fi short film in cinema widescreen."
-                ),
-                VideoFeedItem(
-                    id = "ent_2",
                     title = "Sintel (Fantasy Adventure)",
                     channel = "Blender Open Cinema",
                     durationLabel = "14:48",
                     category = VideoCategory.ENTERTAINMENT,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/Sintel.jpg",
+                    streamUrl = "https://archive.org/download/Sintel/sintel-2048-surround.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/Sintel",
                     description = "Award-winning open-source animated fantasy film."
+                ),
+                VideoFeedItem(
+                    id = "ent_2",
+                    title = "Elephants Dream",
+                    channel = "Blender Studio",
+                    durationLabel = "10:53",
+                    category = VideoCategory.ENTERTAINMENT,
+                    streamUrl = "https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/ElephantsDream",
+                    description = "Open-source sci-fi animated film in widescreen."
                 )
             )
             VideoCategory.KIDS -> listOf(
@@ -734,8 +761,8 @@ class ContentFeedRepository {
                     channel = "YV Kids Cinema",
                     durationLabel = "09:56",
                     category = VideoCategory.KIDS,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/BigBuckBunny.jpg",
+                    streamUrl = "https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/BigBuckBunny_124",
                     description = "Family-friendly animated forest adventure."
                 ),
                 VideoFeedItem(
@@ -744,8 +771,8 @@ class ContentFeedRepository {
                     channel = "YV Kids Studio",
                     durationLabel = "10:53",
                     category = VideoCategory.KIDS,
-                    streamUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
-                    thumbnailUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/images/ElephantsDream.jpg",
+                    streamUrl = "https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4",
+                    thumbnailUrl = "https://archive.org/services/img/ElephantsDream",
                     description = "Imaginative animated short film for young learners."
                 )
             )

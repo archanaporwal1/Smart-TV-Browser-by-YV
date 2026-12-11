@@ -37,10 +37,11 @@ class BrowserRepository(
             val defaults = listOf(
                 QuicklinkEntity(title = "YourView News", url = "https://news.yourview.in", accentHex = "#D4AF37", isKidSafe = false, pinOrder = 1),
                 QuicklinkEntity(title = "YouTube", url = "https://www.youtube.com", accentHex = "#EF4444", isKidSafe = false, pinOrder = 2),
-                QuicklinkEntity(title = "Wikipedia", url = "https://www.wikipedia.org", accentHex = "#94A3B8", isKidSafe = true, pinOrder = 3),
-                QuicklinkEntity(title = "Khan Academy", url = "https://www.khanacademy.org", accentHex = "#14B8A6", isKidSafe = true, pinOrder = 4),
-                QuicklinkEntity(title = "NASA Kids", url = "https://spaceplace.nasa.gov", accentHex = "#38BDF8", isKidSafe = true, pinOrder = 5),
-                QuicklinkEntity(title = "NCERT", url = "https://ncert.nic.in", accentHex = "#F59E0B", isKidSafe = true, pinOrder = 6)
+                QuicklinkEntity(title = "Google", url = "https://www.google.com", accentHex = "#4285F4", isKidSafe = false, pinOrder = 3),
+                QuicklinkEntity(title = "Wikipedia", url = "https://www.wikipedia.org", accentHex = "#94A3B8", isKidSafe = true, pinOrder = 4),
+                QuicklinkEntity(title = "Khan Academy", url = "https://www.khanacademy.org", accentHex = "#14B8A6", isKidSafe = true, pinOrder = 5),
+                QuicklinkEntity(title = "NASA Kids", url = "https://spaceplace.nasa.gov", accentHex = "#38BDF8", isKidSafe = true, pinOrder = 6),
+                QuicklinkEntity(title = "DIKSHA NCERT", url = "https://diksha.gov.in", accentHex = "#F59E0B", isKidSafe = true, pinOrder = 7)
             )
             dao.insertQuicklinksIgnore(defaults)
         }
@@ -62,7 +63,11 @@ class BrowserRepository(
     suspend fun deleteQuicklink(id: Long) = dao.deleteQuicklinkById(id)
 
     suspend fun toggleBookmark(title: String, url: String): Boolean {
+        val targetNorm = com.example.data.model.SmartOmniboxResolver.normalizeUrlForMatch(url)
         val existing = dao.getBookmarkByUrl(url)
+            ?: dao.getAllBookmarks().firstOrNull {
+                com.example.data.model.SmartOmniboxResolver.normalizeUrlForMatch(it.url) == targetNorm
+            }
         return if (existing != null) {
             dao.deleteBookmarkById(existing.id)
             false
@@ -72,14 +77,43 @@ class BrowserRepository(
         }
     }
 
+    suspend fun saveBookmarkIfMissing(title: String, url: String): Boolean {
+        if (url.isBlank() || url.startsWith("about:")) return false
+        val targetNorm = com.example.data.model.SmartOmniboxResolver.normalizeUrlForMatch(url)
+        val existing = dao.getBookmarkByUrl(url)
+            ?: dao.getAllBookmarks().firstOrNull {
+                com.example.data.model.SmartOmniboxResolver.normalizeUrlForMatch(it.url) == targetNorm
+            }
+        if (existing != null) return false
+        dao.insertBookmark(BookmarkEntity(title = title.ifBlank { url }, url = url))
+        return true
+    }
+
+    suspend fun updateBookmark(id: Long, title: String, url: String) {
+        val cleanUrl = url.trim()
+        val cleanTitle = title.trim().ifEmpty { cleanUrl }
+        if (cleanUrl.isNotEmpty()) {
+            dao.updateBookmark(id, cleanTitle, cleanUrl)
+        }
+    }
+
     suspend fun deleteBookmark(id: Long) = dao.deleteBookmarkById(id)
 
     suspend fun recordHistory(title: String, url: String) {
-        if (url.isBlank() || url.startsWith("about:")) return
-        dao.insertHistory(HistoryEntity(title = title.ifBlank { url }, url = url))
+        val cleanUrl = url.trim()
+        if (cleanUrl.isBlank() || cleanUrl.startsWith("about:")) return
+        dao.deleteHistoryByUrl(cleanUrl)
+        if (cleanUrl.endsWith("/")) {
+            dao.deleteHistoryByUrl(cleanUrl.trimEnd('/'))
+        } else {
+            dao.deleteHistoryByUrl("$cleanUrl/")
+        }
+        dao.insertHistory(HistoryEntity(title = title.ifBlank { cleanUrl }, url = cleanUrl))
     }
 
     suspend fun deleteHistory(id: Long) = dao.deleteHistoryById(id)
+
+    suspend fun clearHistorySince(sinceTimestamp: Long) = dao.clearHistorySince(sinceTimestamp)
 
     suspend fun clearHistory() = dao.clearHistory()
 

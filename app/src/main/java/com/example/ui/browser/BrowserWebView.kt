@@ -3,6 +3,8 @@ package com.example.ui.browser
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.net.http.SslError
+import android.os.Build
 import android.os.Message
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -10,10 +12,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SafeBrowsingResponse
+import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
+import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -25,12 +32,22 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,9 +90,16 @@ import com.example.data.model.BrowserTab
 import com.example.data.model.KidsAllowlist
 import com.example.data.model.SmartOmniboxResolver
 import com.example.data.model.UserAgentMode
+import com.example.data.model.WebLoadFailure
+import com.example.data.model.WebSafetyAlert
+import com.example.ui.components.TvClickButton
+import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.SubtleBorder
+import com.example.ui.theme.TheaterSurface
+import com.example.ui.theme.TheaterSurfaceElevated
 import com.example.ui.theme.TheaterSurfaceGlass
 import com.example.ui.theme.TheaterVoid
 import kotlinx.coroutines.Job
@@ -84,6 +108,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 sealed interface TabWebCommand {
     data class LoadUrl(val tabId: String, val url: String) : TabWebCommand
@@ -91,17 +117,24 @@ sealed interface TabWebCommand {
     data class GoForward(val tabId: String) : TabWebCommand
     data class Reload(val tabId: String) : TabWebCommand
     data class Stop(val tabId: String) : TabWebCommand
-    data class ZoomIn(val tabId: String) : TabWebCommand
-    data class ZoomOut(val tabId: String) : TabWebCommand
-    data class ResetZoom(val tabId: String) : TabWebCommand
+    data class ZoomTo(val tabId: String, val percent: Int) : TabWebCommand
+    data class ScrollToTop(val tabId: String) : TabWebCommand
+    data class FindInPage(val tabId: String, val query: String) : TabWebCommand
+    data class FindNext(val tabId: String, val forward: Boolean) : TabWebCommand
+    data class ClearFind(val tabId: String) : TabWebCommand
+    data class ProceedPendingSsl(val tabId: String) : TabWebCommand
+    data class CancelPendingSsl(val tabId: String) : TabWebCommand
+    data class PlayYouTubeGuest(val tabId: String, val videoId: String) : TabWebCommand
     data class ToggleVideoPlayPause(val tabId: String) : TabWebCommand
     data class CloseTab(val tabId: String) : TabWebCommand
-    data object WipeIncognitoData : TabWebCommand
+    data class WipeIncognitoData(val tabIds: List<String>) : TabWebCommand
+    data object ClearAllWebCache : TabWebCommand
 }
 
 private class YvMediaBridge(
     private val onVideoPlayingChanged: (Boolean) -> Unit,
-    private val onDomFullscreenChanged: (Boolean) -> Unit
+    private val onDomFullscreenChanged: (Boolean) -> Unit,
+    private val onYouTubeSignInGate: (String) -> Unit
 ) {
     @JavascriptInterface
     fun notifyVideoState(isPlaying: Boolean) {
@@ -111,6 +144,11 @@ private class YvMediaBridge(
     @JavascriptInterface
     fun notifyFullscreen(isFullscreen: Boolean) {
         onDomFullscreenChanged(isFullscreen)
+    }
+
+    @JavascriptInterface
+    fun notifyYouTubeSignInGate(videoId: String) {
+        onYouTubeSignInGate(videoId)
     }
 }
 
@@ -145,6 +183,134 @@ private const val HTML5_VIDEO_OBSERVER_JS = """
 })();
 """
 
+private const val YOUTUBE_GUEST_PLAYBACK_JS = """
+(function() {
+  try {
+    var host = (location.hostname || '').toLowerCase();
+    if (host.indexOf('youtube.com') === -1 && host.indexOf('youtu.be') === -1) return;
+    if (host.indexOf('youtube-nocookie.com') !== -1) return;
+
+    function getVideoId() {
+      try {
+        var u = new URL(location.href);
+        var v = u.searchParams.get('v');
+        if (v) return v;
+        var parts = (u.pathname || '').split('/').filter(Boolean);
+        if (parts.length >= 2 && (parts[0] === 'shorts' || parts[0] === 'live' || parts[0] === 'embed' || parts[0] === 'v')) {
+          return parts[1];
+        }
+      } catch(e) {}
+      return '';
+    }
+
+    function dismissOptionalPromos() {
+      try {
+        var promos = document.querySelectorAll('ytd-mealbar-promo-renderer, ytm-mealbar-promo-renderer');
+        promos.forEach(function(p) {
+          var dismiss = p.querySelector('#dismiss-button button, button[aria-label*="No thanks" i], button[aria-label*="Dismiss" i], button[aria-label*="Not now" i]');
+          if (dismiss) dismiss.click();
+          else p.style.display = 'none';
+        });
+        var dialogs = document.querySelectorAll('tp-yt-paper-dialog, ytd-popup-container tp-yt-iron-overlay-backdrop');
+        dialogs.forEach(function(d) {
+          var txt = (d.innerText || '').toLowerCase();
+          if (txt.indexOf('sign in') !== -1 && (txt.indexOf('no thanks') !== -1 || txt.indexOf('not now') !== -1 || txt.indexOf('skip') !== -1)) {
+            var btn = d.querySelector('#dismiss-button button, button[aria-label*="No thanks" i], button[aria-label*="Not now" i], button[aria-label*="Cancel" i]');
+            if (btn) btn.click();
+            else d.style.display = 'none';
+          }
+        });
+      } catch(e) {}
+    }
+
+    function checkSignInPlaybackBlock() {
+      try {
+        var vid = getVideoId();
+        if (!vid) return;
+        if (window.__yvGuestGateSignaledFor === vid) return;
+        var playingVideo = document.querySelector('video');
+        if (playingVideo && !playingVideo.paused && playingVideo.readyState >= 2) return;
+
+        var selectors = [
+          '#player-error-message-container',
+          'yt-player-error-message-renderer',
+          'ytd-enforcement-message-view-model',
+          '.ytp-error-content',
+          '.ytp-error',
+          'ytm-player-error-message-renderer'
+        ];
+        for (var i = 0; i < selectors.length; i++) {
+          var nodes = document.querySelectorAll(selectors[i]);
+          for (var j = 0; j < nodes.length; j++) {
+            var el = nodes[j];
+            if (!el || el.offsetParent === null) continue;
+            var msg = (el.innerText || '').toLowerCase();
+            if (msg.indexOf('sign in') !== -1 ||
+                msg.indexOf('not a bot') !== -1 ||
+                msg.indexOf('confirm your age') !== -1) {
+              window.__yvGuestGateSignaledFor = vid;
+              if (window.YvMedia && window.YvMedia.notifyYouTubeSignInGate) {
+                window.YvMedia.notifyYouTubeSignInGate(vid);
+              }
+              return;
+            }
+          }
+        }
+      } catch(e) {}
+    }
+
+    dismissOptionalPromos();
+    checkSignInPlaybackBlock();
+    if (!window.__yvYtGuestTimer) {
+      window.__yvYtGuestTimer = setInterval(function() {
+        dismissOptionalPromos();
+        checkSignInPlaybackBlock();
+      }, 900);
+    }
+  } catch (e) {}
+})();
+"""
+
+private fun buildYouTubeGuestHtml(videoId: String): String {
+    val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
+    return """
+        <!DOCTYPE html>
+        <html>
+        <head>
+          <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+          <title>YouTube Guest Player</title>
+          <style>
+            html, body {
+              margin: 0;
+              padding: 0;
+              width: 100%;
+              height: 100%;
+              background: #06090F;
+              overflow: hidden;
+              font-family: sans-serif;
+            }
+            iframe {
+              position: absolute;
+              top: 0;
+              left: 0;
+              width: 100%;
+              height: 100%;
+              border: 0;
+            }
+          </style>
+        </head>
+        <body>
+          <iframe
+            src="https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&modestbranding=1&origin=https://www.youtube-nocookie.com"
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            allowfullscreen
+            referrerpolicy="strict-origin-when-cross-origin">
+          </iframe>
+        </body>
+        </html>
+    """.trimIndent()
+}
+
 @OptIn(ExperimentalTvMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
@@ -174,6 +340,12 @@ fun MultiTabWebViewStage(
     onAdBlocked: (tabId: String) -> Unit,
     onPopupBlocked: (String) -> Unit,
     onKidsBlockedUrl: (String) -> Unit,
+    onFindResultsUpdated: (tabId: String, activeOrdinal: Int, totalMatches: Int) -> Unit,
+    onWebSafetyAlert: (WebSafetyAlert) -> Unit,
+    onWebLoadFailure: (WebLoadFailure) -> Unit,
+    onRendererRecovered: (tabId: String, url: String) -> Unit,
+    onLinkLongPressed: (url: String, label: String) -> Unit,
+    onYouTubeSignInGate: (tabId: String, videoId: String) -> Unit,
     onDownloadRequested: (url: String, userAgent: String, contentDisposition: String, mimeType: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -185,13 +357,17 @@ fun MultiTabWebViewStage(
     val currentSecure by rememberUpdatedState(secureModeEnabled)
     val currentKidsMode by rememberUpdatedState(kidsModeEnabled)
     val currentUa by rememberUpdatedState(userAgentMode)
+    val currentTabs by rememberUpdatedState(tabs)
 
     val webViewPool = remember { mutableStateMapOf<String, WebView>() }
     val pageHosts = remember { mutableStateMapOf<String, String>() }
+    val guestVideoUrls = remember { mutableStateMapOf<String, String>() }
+    val pendingSslHandlers = remember { mutableMapOf<String, SslErrorHandler>() }
 
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
     var customFullscreenCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
     var isNativeCustomFullscreen by remember { mutableStateOf(false) }
+    var webViewInitError by remember { mutableStateOf<String?>(null) }
 
     var containerWidthPx by remember { mutableIntStateOf(1920) }
     var containerHeightPx by remember { mutableIntStateOf(1080) }
@@ -203,39 +379,99 @@ fun MultiTabWebViewStage(
     val cursorFocusRequester = remember { FocusRequester() }
     val webFocusRequester = remember { FocusRequester() }
 
-    fun createWebViewForTab(tab: BrowserTab): WebView {
-        return WebView(context).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            isFocusable = true
-            isFocusableInTouchMode = true
+    fun prepareSafeUrl(rawUrl: String): String {
+        val upgraded = SmartOmniboxResolver.upgradeToHttpsIfNeeded(rawUrl, currentSecure)
+        return adBlockerEngine.stripTrackingParams(upgraded, currentSecure)
+    }
 
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = !tab.isIncognito
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                builtInZoomControls = true
-                displayZoomControls = false
-                setSupportZoom(true)
-                javaScriptCanOpenWindowsAutomatically = false
-                setSupportMultipleWindows(true)
-                mediaPlaybackRequiresUserGesture = false
-                mixedContentMode = if (currentSecure) {
-                    WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                } else {
-                    WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+    fun sslErrorLabel(error: SslError?): String {
+        return when (error?.primaryError) {
+            SslError.SSL_EXPIRED -> "The website's security certificate has expired."
+            SslError.SSL_IDMISMATCH -> "The security certificate does not match this website's address."
+            SslError.SSL_NOTYETVALID -> "The website's security certificate is not yet valid."
+            SslError.SSL_UNTRUSTED -> "The certificate authority is not trusted by this device."
+            SslError.SSL_DATE_INVALID -> "The certificate date is invalid."
+            else -> "The website presented an invalid SSL/TLS security certificate."
+        }
+    }
+
+    fun createWebViewForTab(tab: BrowserTab): WebView? {
+        return runCatching {
+            WebView(context).apply {
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                isFocusable = true
+                isFocusableInTouchMode = true
+
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    useWideViewPort = true
+                    loadWithOverviewMode = true
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                    setSupportZoom(true)
+                    textZoom = tab.zoomPercent.coerceIn(60, 200)
+                    javaScriptCanOpenWindowsAutomatically = false
+                    setSupportMultipleWindows(true)
+                    mediaPlaybackRequiresUserGesture = false
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    safeBrowsingEnabled = true
+                    mixedContentMode = if (currentSecure) {
+                        WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    } else {
+                        WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    }
+                    userAgentString = currentUa.userAgentString
+                    if (tab.isIncognito) {
+                        cacheMode = WebSettings.LOAD_NO_CACHE
+                    }
                 }
-                userAgentString = currentUa.userAgentString
-                if (tab.isIncognito) {
-                    cacheMode = WebSettings.LOAD_NO_CACHE
+
+                runCatching {
+                    val cookieManager = CookieManager.getInstance()
+                    cookieManager.setAcceptCookie(true)
+                    val initialHost = SmartOmniboxResolver.extractHost(tab.url)
+                    cookieManager.setAcceptThirdPartyCookies(
+                        this,
+                        !currentSecure || AdBlockerEngine.isMediaStreamingHost(initialHost)
+                    )
+                    if (initialHost == "youtube.com" || initialHost.endsWith(".youtube.com")) {
+                        val existing = cookieManager.getCookie("https://www.youtube.com").orEmpty()
+                        if (!existing.contains("CONSENT=")) {
+                            cookieManager.setCookie(
+                                "https://www.youtube.com",
+                                "CONSENT=YES+cb.20210328-17-p0.en+FX+667; Path=/; Secure"
+                            )
+                        }
+                    }
+                }
+
+            setFindListener { activeMatchOrdinal, numberOfMatches, isDoneCounting ->
+                if (isDoneCounting) {
+                    val currentDisplay = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
+                    post { onFindResultsUpdated(tab.id, currentDisplay, numberOfMatches) }
                 }
             }
 
-            CookieManager.getInstance().setAcceptThirdPartyCookies(this, !currentSecure)
+            setOnLongClickListener { view ->
+                val wv = view as? WebView ?: return@setOnLongClickListener false
+                val hit = wv.hitTestResult
+                val extra = hit.extra.orEmpty()
+                if ((hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                        hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) &&
+                    (extra.startsWith("http://", true) || extra.startsWith("https://", true))
+                ) {
+                    post { onLinkLongPressed(extra, "") }
+                    true
+                } else {
+                    false
+                }
+            }
 
             addJavascriptInterface(
                 YvMediaBridge(
@@ -248,6 +484,11 @@ fun MultiTabWebViewStage(
                                 onFullscreenVideoChanged(domFs)
                             }
                         }
+                    },
+                    onYouTubeSignInGate = { videoId ->
+                        if (videoId.isNotBlank()) {
+                            post { onYouTubeSignInGate(tab.id, videoId) }
+                        }
                     }
                 ),
                 "YvMedia"
@@ -259,24 +500,91 @@ fun MultiTabWebViewStage(
                 }
             }
 
+            fun resolveEffectiveTabUrl(tabId: String, rawUrl: String?): String {
+                val trimmed = rawUrl.orEmpty().trim()
+                val guestWatchUrl = guestVideoUrls[tabId]
+                if (!guestWatchUrl.isNullOrBlank() &&
+                    (trimmed.isBlank() ||
+                        trimmed.startsWith("about:", ignoreCase = true) ||
+                        trimmed.startsWith("https://www.youtube-nocookie.com", ignoreCase = true))
+                ) {
+                    return guestWatchUrl
+                }
+                return trimmed
+            }
+
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    val safeUrl = url.orEmpty()
-                    pageHosts[tab.id] = SmartOmniboxResolver.extractHost(safeUrl)
+                    val raw = url.orEmpty().trim()
+                    if (raw.isNotBlank() &&
+                        !raw.startsWith("about:", ignoreCase = true) &&
+                        !raw.startsWith("https://www.youtube-nocookie.com", ignoreCase = true)
+                    ) {
+                        guestVideoUrls.remove(tab.id)
+                    }
+                    val safeUrl = resolveEffectiveTabUrl(tab.id, raw)
+                    val host = SmartOmniboxResolver.extractHost(safeUrl)
+                    pageHosts[tab.id] = host
+                    val isStreaming = AdBlockerEngine.isMediaStreamingHost(host)
+                    view?.let {
+                        runCatching {
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(it, !currentSecure || isStreaming)
+                        }
+                    }
                     onPageStarted(tab.id, safeUrl)
                     onHtml5VideoPlayingChanged(false)
-                    if (currentSecure) {
+                    if (currentSecure && !isStreaming) {
                         view?.evaluateJavascript(AdBlockerEngine.ANTI_FINGERPRINTING_JS, null)
+                    }
+                    if (currentAdBlock) {
+                        view?.evaluateJavascript(AdBlockerEngine.COSMETIC_AD_HIDE_JS, null)
+                    }
+                    val isYouTubeHost = host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+                    if (isYouTubeHost) {
+                        view?.evaluateJavascript(YOUTUBE_GUEST_PLAYBACK_JS, null)
                     }
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    val safeUrl = url.orEmpty()
-                    pageHosts[tab.id] = SmartOmniboxResolver.extractHost(safeUrl)
-                    if (currentSecure) {
+                    val safeUrl = resolveEffectiveTabUrl(tab.id, url)
+                    val host = SmartOmniboxResolver.extractHost(safeUrl)
+                    pageHosts[tab.id] = host
+                    val isStreaming = AdBlockerEngine.isMediaStreamingHost(host)
+                    if (currentSecure && !isStreaming) {
                         view?.evaluateJavascript(AdBlockerEngine.ANTI_FINGERPRINTING_JS, null)
                     }
+                    if (currentAdBlock) {
+                        view?.evaluateJavascript(AdBlockerEngine.COSMETIC_AD_HIDE_JS, null)
+                    }
                     view?.evaluateJavascript(HTML5_VIDEO_OBSERVER_JS, null)
+                    val isYouTubeHost = host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+                    if (isYouTubeHost) {
+                        view?.evaluateJavascript(YOUTUBE_GUEST_PLAYBACK_JS, null)
+                    }
+                    onPageFinished(
+                        tab.id,
+                        safeUrl,
+                        view?.title.orEmpty(),
+                        view?.canGoBack() == true,
+                        view?.canGoForward() == true
+                    )
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    val safeUrl = resolveEffectiveTabUrl(tab.id, url)
+                    if (safeUrl.isBlank() || safeUrl.startsWith("about:")) return
+                    if (currentKidsMode && !KidsAllowlist.isUrlAllowed(safeUrl)) {
+                        view?.stopLoading()
+                        onKidsBlockedUrl(safeUrl)
+                        return
+                    }
+                    val host = SmartOmniboxResolver.extractHost(safeUrl)
+                    pageHosts[tab.id] = host
+                    val isYouTubeHost = host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+                    if (isYouTubeHost) {
+                        view?.evaluateJavascript(YOUTUBE_GUEST_PLAYBACK_JS, null)
+                    }
                     onPageFinished(
                         tab.id,
                         safeUrl,
@@ -294,14 +602,28 @@ fun MultiTabWebViewStage(
                     if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
                         return true
                     }
+                    val targetHost = SmartOmniboxResolver.extractHost(rawUrl)
+                    val isForcedLoginRedirect = (targetHost == "accounts.google.com" || targetHost == "accounts.youtube.com") &&
+                        request != null && (request.isRedirect || !request.hasGesture())
+                    if (isForcedLoginRedirect) {
+                        val currentVid = SmartOmniboxResolver.extractYouTubeVideoId(view?.url ?: tab.url)
+                        if (!currentVid.isNullOrBlank()) {
+                            post { onYouTubeSignInGate(tab.id, currentVid) }
+                            return true
+                        }
+                    }
                     if (currentKidsMode && !KidsAllowlist.isUrlAllowed(rawUrl)) {
-                        onKidsBlockedUrl(rawUrl)
+                        if (request?.isForMainFrame == true) {
+                            onKidsBlockedUrl(rawUrl)
+                        }
                         return true
                     }
-                    if (currentSecure && rawUrl.startsWith("http://", ignoreCase = true)) {
-                        val upgraded = SmartOmniboxResolver.upgradeToHttpsIfNeeded(rawUrl, true)
-                        view?.loadUrl(upgraded)
-                        return true
+                    if (request?.isForMainFrame == true) {
+                        val sanitized = prepareSafeUrl(rawUrl)
+                        if (sanitized != rawUrl) {
+                            view?.loadUrl(sanitized)
+                            return true
+                        }
                     }
                     return false
                 }
@@ -317,6 +639,86 @@ fun MultiTabWebViewStage(
                         return adBlockerEngine.createEmptyResponse()
                     }
                     return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?
+                ) {
+                    if (handler == null) return
+                    pendingSslHandlers.remove(tab.id)?.cancel()
+                    pendingSslHandlers[tab.id] = handler
+                    val failingUrl = error?.url?.ifBlank { view?.url.orEmpty() } ?: view?.url.orEmpty()
+                    post {
+                        onWebSafetyAlert(
+                            WebSafetyAlert(
+                                tabId = tab.id,
+                                url = failingUrl,
+                                reason = sslErrorLabel(error),
+                                isSslWarning = true,
+                                allowUnsafeProceed = !currentSecure
+                            )
+                        )
+                    }
+                }
+
+                override fun onSafeBrowsingHit(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    threatType: Int,
+                    callback: SafeBrowsingResponse?
+                ) {
+                    callback?.backToSafety(true)
+                    val target = request?.url?.toString().orEmpty()
+                    post {
+                        onWebSafetyAlert(
+                            WebSafetyAlert(
+                                tabId = tab.id,
+                                url = target,
+                                reason = "Blocked by Safe Browsing protection (threat code $threatType).",
+                                isSslWarning = false,
+                                allowUnsafeProceed = false
+                            )
+                        )
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val desc = error?.description?.toString().orEmpty()
+                        if (!desc.contains("ERR_ABORTED", ignoreCase = true)) {
+                            val failingUrl = request.url?.toString().orEmpty()
+                            val cleanDesc = desc.ifBlank { "Unable to reach website" }
+                            post {
+                                onWebLoadFailure(
+                                    WebLoadFailure(
+                                        tabId = tab.id,
+                                        url = failingUrl,
+                                        description = cleanDesc
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    val lastUrl = view?.url ?: tab.url
+                    webViewPool.remove(tab.id)?.let { dead ->
+                        (dead.parent as? ViewGroup)?.removeView(dead)
+                        runCatching { dead.destroy() }
+                    }
+                    pendingSslHandlers.remove(tab.id)?.cancel()
+                    post { onRendererRecovered(tab.id, lastUrl) }
+                    return true
                 }
             }
 
@@ -357,7 +759,7 @@ fun MultiTabWebViewStage(
                         return false
                     }
                     if (hitUrl.startsWith("http")) {
-                        val safe = SmartOmniboxResolver.upgradeToHttpsIfNeeded(hitUrl, currentSecure)
+                        val safe = prepareSafeUrl(hitUrl)
                         if (currentKidsMode && !KidsAllowlist.isUrlAllowed(safe)) {
                             onKidsBlockedUrl(safe)
                         } else {
@@ -369,27 +771,37 @@ fun MultiTabWebViewStage(
             }
 
             if (tab.url.isNotBlank()) {
-                loadUrl(SmartOmniboxResolver.upgradeToHttpsIfNeeded(tab.url, currentSecure))
+                loadUrl(prepareSafeUrl(tab.url))
             }
         }
+        }.onFailure { err ->
+            webViewInitError = err.localizedMessage ?: "Android System WebView is unavailable or updating."
+        }.getOrNull()
     }
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
     val activeWebView = activeTab?.let { tab ->
-        webViewPool.getOrPut(tab.id) { createWebViewForTab(tab) }
+        webViewPool[tab.id] ?: if (webViewInitError == null) {
+            createWebViewForTab(tab)?.also { webViewPool[tab.id] = it }
+        } else {
+            null
+        }
     }
 
     LaunchedEffect(userAgentMode, secureModeEnabled) {
         webViewPool.values.forEach { wv ->
-            if (wv.settings.userAgentString != userAgentMode.userAgentString) {
-                wv.settings.userAgentString = userAgentMode.userAgentString
+            runCatching {
+                if (wv.settings.userAgentString != userAgentMode.userAgentString) {
+                    wv.settings.userAgentString = userAgentMode.userAgentString
+                }
+                wv.settings.mixedContentMode = if (secureModeEnabled) {
+                    WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                } else {
+                    WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                }
+                val isStreaming = AdBlockerEngine.isMediaStreamingHost(SmartOmniboxResolver.extractHost(wv.url))
+                CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !secureModeEnabled || isStreaming)
             }
-            wv.settings.mixedContentMode = if (secureModeEnabled) {
-                WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            } else {
-                WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            }
-            CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !secureModeEnabled)
         }
     }
 
@@ -397,13 +809,17 @@ fun MultiTabWebViewStage(
         webCommands.collect { cmd ->
             when (cmd) {
                 is TabWebCommand.LoadUrl -> {
-                    val tab = tabs.firstOrNull { it.id == cmd.tabId } ?: return@collect
-                    val wv = webViewPool.getOrPut(cmd.tabId) { createWebViewForTab(tab) }
-                    val safeUrl = SmartOmniboxResolver.upgradeToHttpsIfNeeded(cmd.url, currentSecure)
+                    guestVideoUrls.remove(cmd.tabId)
+                    val tab = currentTabs.firstOrNull { it.id == cmd.tabId } ?: BrowserTab(id = cmd.tabId, url = cmd.url)
+                    val wv = webViewPool[cmd.tabId] ?: createWebViewForTab(tab)?.also {
+                        webViewInitError = null
+                        webViewPool[cmd.tabId] = it
+                    }
+                    val safeUrl = prepareSafeUrl(cmd.url)
                     if (currentKidsMode && !KidsAllowlist.isUrlAllowed(safeUrl)) {
                         onKidsBlockedUrl(safeUrl)
                     } else {
-                        wv.loadUrl(safeUrl)
+                        wv?.loadUrl(safeUrl)
                     }
                 }
                 is TabWebCommand.GoBack -> {
@@ -420,19 +836,47 @@ fun MultiTabWebViewStage(
                 }
                 is TabWebCommand.Reload -> webViewPool[cmd.tabId]?.reload()
                 is TabWebCommand.Stop -> webViewPool[cmd.tabId]?.stopLoading()
-                is TabWebCommand.ZoomIn -> {
+                is TabWebCommand.ZoomTo -> {
                     webViewPool[cmd.tabId]?.let { wv ->
-                        wv.settings.textZoom = (wv.settings.textZoom + 15).coerceAtMost(200)
+                        wv.settings.textZoom = cmd.percent.coerceIn(60, 200)
                     }
                 }
-                is TabWebCommand.ZoomOut -> {
-                    webViewPool[cmd.tabId]?.let { wv ->
-                        wv.settings.textZoom = (wv.settings.textZoom - 15).coerceAtLeast(60)
+                is TabWebCommand.ScrollToTop -> {
+                    webViewPool[cmd.tabId]?.scrollTo(0, 0)
+                }
+                is TabWebCommand.FindInPage -> {
+                    val wv = webViewPool[cmd.tabId]
+                    if (cmd.query.isBlank()) {
+                        wv?.clearMatches()
+                    } else {
+                        wv?.findAllAsync(cmd.query)
                     }
                 }
-                is TabWebCommand.ResetZoom -> {
-                    webViewPool[cmd.tabId]?.let { wv ->
-                        wv.settings.textZoom = 100
+                is TabWebCommand.FindNext -> {
+                    webViewPool[cmd.tabId]?.findNext(cmd.forward)
+                }
+                is TabWebCommand.ClearFind -> {
+                    webViewPool[cmd.tabId]?.clearMatches()
+                }
+                is TabWebCommand.ProceedPendingSsl -> {
+                    pendingSslHandlers.remove(cmd.tabId)?.proceed()
+                }
+                is TabWebCommand.CancelPendingSsl -> {
+                    pendingSslHandlers.remove(cmd.tabId)?.cancel()
+                }
+                is TabWebCommand.PlayYouTubeGuest -> {
+                    val wv = webViewPool[cmd.tabId]
+                    if (wv != null) {
+                        val watchUrl = "https://www.youtube.com/watch?v=${cmd.videoId}"
+                        guestVideoUrls[cmd.tabId] = watchUrl
+                        runCatching { CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true) }
+                        wv.loadDataWithBaseURL(
+                            "https://www.youtube-nocookie.com/",
+                            buildYouTubeGuestHtml(cmd.videoId),
+                            "text/html",
+                            "utf-8",
+                            watchUrl
+                        )
                     }
                 }
                 is TabWebCommand.ToggleVideoPlayPause -> {
@@ -447,25 +891,62 @@ fun MultiTabWebViewStage(
                     )
                 }
                 is TabWebCommand.CloseTab -> {
+                    val wasIncognito = currentTabs.firstOrNull { it.id == cmd.tabId }?.isIncognito == true
+                    pendingSslHandlers.remove(cmd.tabId)?.cancel()
                     webViewPool.remove(cmd.tabId)?.let { wv ->
-                        wv.stopLoading()
-                        wv.destroy()
-                    }
-                    pageHosts.remove(cmd.tabId)
-                }
-                TabWebCommand.WipeIncognitoData -> {
-                    val incognitoIds = tabs.filter { it.isIncognito }.map { it.id }
-                    incognitoIds.forEach { id ->
-                        webViewPool.remove(id)?.let { wv ->
-                            wv.clearCache(true)
-                            wv.clearFormData()
-                            wv.clearHistory()
+                        runCatching {
+                            (wv.parent as? ViewGroup)?.removeView(wv)
+                            wv.stopLoading()
+                            if (wasIncognito) {
+                                wv.clearCache(true)
+                                wv.clearFormData()
+                                wv.clearHistory()
+                            }
                             wv.destroy()
                         }
-                        pageHosts.remove(id)
                     }
-                    CookieManager.getInstance().removeAllCookies(null)
-                    CookieManager.getInstance().flush()
+                    pageHosts.remove(cmd.tabId)
+                    guestVideoUrls.remove(cmd.tabId)
+                }
+                is TabWebCommand.WipeIncognitoData -> {
+                    val incognitoIds = (cmd.tabIds + currentTabs.filter { it.isIncognito }.map { it.id }).distinct()
+                    incognitoIds.forEach { id ->
+                        pendingSslHandlers.remove(id)?.cancel()
+                        webViewPool.remove(id)?.let { wv ->
+                            runCatching {
+                                (wv.parent as? ViewGroup)?.removeView(wv)
+                                wv.stopLoading()
+                                wv.clearCache(true)
+                                wv.clearFormData()
+                                wv.clearHistory()
+                                wv.destroy()
+                            }
+                        }
+                        pageHosts.remove(id)
+                        guestVideoUrls.remove(id)
+                    }
+                    runCatching {
+                        CookieManager.getInstance().removeSessionCookies(null)
+                        CookieManager.getInstance().flush()
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        runCatching { WebStorage.getInstance().deleteAllData() }
+                    }
+                }
+                TabWebCommand.ClearAllWebCache -> {
+                    webViewPool.values.forEach { wv ->
+                        runCatching {
+                            wv.clearCache(true)
+                            wv.clearFormData()
+                        }
+                    }
+                    runCatching {
+                        CookieManager.getInstance().removeAllCookies(null)
+                        CookieManager.getInstance().flush()
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        runCatching { WebStorage.getInstance().deleteAllData() }
+                    }
                 }
             }
         }
@@ -473,14 +954,21 @@ fun MultiTabWebViewStage(
 
     DisposableEffect(Unit) {
         onDispose {
-            customFullscreenCallback?.onCustomViewHidden()
+            pendingSslHandlers.values.forEach { runCatching { it.cancel() } }
+            pendingSslHandlers.clear()
+            runCatching { customFullscreenCallback?.onCustomViewHidden() }
             onFullscreenVideoChanged(false)
             onHtml5VideoPlayingChanged(false)
             webViewPool.values.forEach { wv ->
-                wv.stopLoading()
-                wv.destroy()
+                runCatching {
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    wv.stopLoading()
+                    wv.destroy()
+                }
             }
             webViewPool.clear()
+            pageHosts.clear()
+            guestVideoUrls.clear()
         }
     }
 
@@ -502,6 +990,7 @@ fun MultiTabWebViewStage(
                 customFullscreenCallback = null
                 onFullscreenVideoChanged(false)
             }
+            isCursorModeEnabled -> onToggleCursorMode()
             isTopBarVisible -> onHideTopBar()
             activeWebView?.canGoBack() == true -> activeWebView.goBack()
             else -> onExitBrowserToHub()
@@ -578,13 +1067,55 @@ fun MultiTabWebViewStage(
     fun dispatchClick(x: Float, y: Float) {
         val wv = activeWebView ?: return
         lastClickTime = System.currentTimeMillis()
-        val now = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
-        val up = MotionEvent.obtain(now, now + 45L, MotionEvent.ACTION_UP, x, y, 0)
-        wv.dispatchTouchEvent(down)
-        wv.dispatchTouchEvent(up)
-        down.recycle()
-        up.recycle()
+        runCatching {
+            val now = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
+            val up = MotionEvent.obtain(now, now + 45L, MotionEvent.ACTION_UP, x, y, 0)
+            try {
+                wv.dispatchTouchEvent(down)
+                wv.dispatchTouchEvent(up)
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+        }
+    }
+
+    fun inspectLinkAtCursor(x: Float, y: Float) {
+        val wv = activeWebView ?: return
+        val dpr = density.density.coerceAtLeast(1f)
+        val cssX = (x / dpr).roundToInt()
+        val cssY = (y / dpr).roundToInt()
+        val script = """
+            (function() {
+              try {
+                var el = document.elementFromPoint($cssX, $cssY);
+                var link = el && el.closest ? el.closest('a[href]') : null;
+                if (!link) return '';
+                return JSON.stringify({ url: link.href || '', text: (link.innerText || link.title || '').trim().slice(0, 80) });
+              } catch(e) { return ''; }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(script) { raw ->
+            val cleaned = raw?.trim().orEmpty()
+            if (cleaned.length > 4 && cleaned != "null" && cleaned != "\"\"") {
+                runCatching {
+                    val unquoted = if (cleaned.startsWith("\"") && cleaned.endsWith("\"")) {
+                        org.json.JSONTokener(cleaned).nextValue() as? String ?: ""
+                    } else {
+                        cleaned
+                    }
+                    if (unquoted.isNotBlank()) {
+                        val obj = org.json.JSONObject(unquoted)
+                        val linkUrl = obj.optString("url").trim()
+                        val label = obj.optString("text").trim()
+                        if (linkUrl.startsWith("http://", true) || linkUrl.startsWith("https://", true)) {
+                            onLinkLongPressed(linkUrl, label)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     Box(
@@ -625,10 +1156,12 @@ fun MultiTabWebViewStage(
                     }
                 },
                 update = { container ->
-                    if (container.childCount != 1 || container.getChildAt(0) !== activeWebView) {
-                        container.removeAllViews()
-                        (activeWebView.parent as? ViewGroup)?.removeView(activeWebView)
-                        container.addView(activeWebView)
+                    runCatching {
+                        if (container.childCount != 1 || container.getChildAt(0) !== activeWebView) {
+                            container.removeAllViews()
+                            (activeWebView.parent as? ViewGroup)?.removeView(activeWebView)
+                            container.addView(activeWebView)
+                        }
                     }
                 },
                 modifier = Modifier
@@ -657,11 +1190,69 @@ fun MultiTabWebViewStage(
                         }
                     }
             )
+        } else if (webViewInitError != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 480.dp)
+                    .padding(24.dp)
+                    .background(TheaterSurface, RoundedCornerShape(16.dp))
+                    .border(1.5.dp, CoralDanger, RoundedCornerShape(16.dp))
+                    .padding(22.dp)
+                    .testTag("webview_init_error_card"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = CoralDanger, modifier = Modifier.size(32.dp))
+                Text("Web Engine Unavailable", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                Text(webViewInitError.orEmpty(), fontSize = 14.sp, color = MutedSlate)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TvClickButton(
+                        onClick = {
+                            webViewInitError = null
+                            activeTab?.let { createWebViewForTab(it)?.also { wv -> webViewPool[it.id] = wv } }
+                        },
+                        containerColor = ElectricCyan,
+                        contentColor = TheaterVoid,
+                        focusedContainerColor = CrispWhite,
+                        focusedContentColor = TheaterVoid,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Retry", fontWeight = FontWeight.Bold)
+                    }
+                    TvClickButton(
+                        onClick = onExitBrowserToHub,
+                        containerColor = TheaterSurfaceElevated,
+                        contentColor = CrispWhite,
+                        focusedContainerColor = ElectricCyan,
+                        focusedContentColor = TheaterVoid,
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("Back to Hub", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
 
         customFullscreenView?.let { fsView ->
             AndroidView(
-                factory = { fsView },
+                factory = { containerContext ->
+                    FrameLayout(containerContext).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                update = { container ->
+                    runCatching {
+                        if (container.childCount != 1 || container.getChildAt(0) !== fsView) {
+                            container.removeAllViews()
+                            (fsView.parent as? ViewGroup)?.removeView(fsView)
+                            container.addView(fsView)
+                        }
+                    }
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black)
@@ -670,6 +1261,8 @@ fun MultiTabWebViewStage(
         }
 
         if (isCursorModeEnabled && !isTopBarVisible && !hasModalOpen && !isInPictureInPictureMode && customFullscreenView == null) {
+            var centerLongPressFired by remember { mutableStateOf(false) }
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -684,7 +1277,20 @@ fun MultiTabWebViewStage(
                                 true
                             }
                             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                if (event.type == KeyEventType.KeyDown) dispatchClick(cursorX, cursorY)
+                                if (event.type == KeyEventType.KeyDown) {
+                                    if (event.nativeKeyEvent.repeatCount == 0) {
+                                        centerLongPressFired = false
+                                    } else if (!centerLongPressFired && event.nativeKeyEvent.repeatCount >= 4) {
+                                        centerLongPressFired = true
+                                        inspectLinkAtCursor(cursorX, cursorY)
+                                    }
+                                } else if (event.type == KeyEventType.KeyUp && !centerLongPressFired) {
+                                    dispatchClick(cursorX, cursorY)
+                                }
+                                true
+                            }
+                            Key.I -> {
+                                if (event.type == KeyEventType.KeyDown) inspectLinkAtCursor(cursorX, cursorY)
                                 true
                             }
                             Key.Menu, Key.Bookmark, Key.F1 -> {
@@ -739,7 +1345,9 @@ fun MultiTabWebViewStage(
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(20.dp)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(16.dp)
+                        .widthIn(max = 460.dp)
                         .background(TheaterSurfaceGlass, RoundedCornerShape(12.dp))
                         .border(1.dp, SubtleBorder, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -752,8 +1360,9 @@ fun MultiTabWebViewStage(
                             .background(ElectricCyan, RoundedCornerShape(5.dp))
                     )
                     Text(
-                        text = "Cursor Mode • D-Pad Move • OK Click • Back Exit",
-                        color = CrispWhite
+                        text = "Cursor Mode • OK Tap • Hold OK Link Menu • Back Exit",
+                        color = CrispWhite,
+                        maxLines = 1
                     )
                 }
             }

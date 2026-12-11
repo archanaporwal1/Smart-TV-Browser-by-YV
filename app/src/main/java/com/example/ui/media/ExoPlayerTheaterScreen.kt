@@ -9,21 +9,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,21 +53,29 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import com.example.data.model.VideoFeedItem
+import com.example.ui.components.TvClickButton
 import com.example.ui.components.TvClickIconButton
+import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.MutedSlate
+import com.example.ui.theme.TheaterSurface
 import com.example.ui.theme.TheaterSurfaceElevated
 import com.example.ui.theme.TheaterSurfaceGlass
 import com.example.ui.theme.TheaterVoid
@@ -81,15 +96,27 @@ fun ExoPlayerTheaterScreen(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val exoPlayer = remember(context) { ExoPlayer.Builder(context).build() }
+    val exoPlayer = remember(context) {
+        runCatching { ExoPlayer.Builder(context).build() }.getOrNull()
+    }
 
-    var isPlaying by remember { mutableStateOf(true) }
+    var isPlaying by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
+    var playbackError by remember(exoPlayer) {
+        mutableStateOf(if (exoPlayer == null) "Video player could not initialize on this device." else null)
+    }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var autoHideJob by remember { mutableStateOf<Job?>(null) }
 
     val playerFocus = remember { FocusRequester() }
+    val retryFocus = remember { FocusRequester() }
+
+    LaunchedEffect(playbackError) {
+        if (playbackError != null) {
+            runCatching { retryFocus.requestFocus() }
+        }
+    }
 
     fun resetAutoHide() {
         autoHideJob?.cancel()
@@ -100,41 +127,74 @@ fun ExoPlayerTheaterScreen(
         }
     }
 
-    LaunchedEffect(pipPlayPauseSignal) {
+    fun seekForwardTenSeconds() {
+        val player = exoPlayer ?: return
+        runCatching {
+            val dur = player.duration
+            val nextPos = player.currentPosition + 10_000L
+            player.seekTo(if (dur > 0L) nextPos.coerceAtMost(dur) else nextPos)
+        }
+    }
+
+    LaunchedEffect(pipPlayPauseSignal, exoPlayer) {
+        val player = exoPlayer ?: return@LaunchedEffect
         if (pipPlayPauseSignal > 0) {
-            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+            runCatching {
+                if (player.isPlaying) player.pause() else player.play()
+            }
         }
     }
 
     DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                isPlaying = playing
-            }
+        val player = exoPlayer
+        if (player == null) {
+            onDispose { autoHideJob?.cancel() }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    isPlaying = playing
+                    if (playing) playbackError = null
+                }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) {
+                        showControls = true
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    playbackError = error.localizedMessage ?: "Unable to play stream"
                     showControls = true
                 }
             }
-        }
-        exoPlayer.addListener(listener)
-        onDispose {
-            autoHideJob?.cancel()
-            exoPlayer.removeListener(listener)
-            exoPlayer.release()
+            player.addListener(listener)
+            onDispose {
+                autoHideJob?.cancel()
+                runCatching {
+                    player.removeListener(listener)
+                    player.release()
+                }
+            }
         }
     }
 
-    LaunchedEffect(video.streamUrl) {
-        exoPlayer.setMediaItem(MediaItem.fromUri(video.streamUrl))
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = true
+    LaunchedEffect(video.streamUrl, exoPlayer) {
+        val player = exoPlayer ?: return@LaunchedEffect
+        playbackError = null
+        runCatching {
+            player.setMediaItem(MediaItem.fromUri(video.streamUrl))
+            player.prepare()
+            player.playWhenReady = true
+        }.onFailure {
+            playbackError = it.localizedMessage ?: "Unable to prepare video stream"
+        }
         resetAutoHide()
         runCatching { playerFocus.requestFocus() }
         while (isActive) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-            durationMs = exoPlayer.duration.coerceAtLeast(0L)
+            runCatching {
+                positionMs = player.currentPosition.coerceAtLeast(0L)
+                durationMs = player.duration.coerceAtLeast(0L)
+            }
             delay(500)
         }
     }
@@ -150,18 +210,21 @@ fun ExoPlayerTheaterScreen(
                 if (event.type == KeyEventType.KeyDown) {
                     when (event.key) {
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar -> {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            exoPlayer?.let { p ->
+                                runCatching { if (p.isPlaying) p.pause() else p.play() }
+                            }
                             resetAutoHide()
                             true
                         }
                         Key.DirectionLeft, Key.MediaRewind -> {
-                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                            exoPlayer?.let { p ->
+                                runCatching { p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L)) }
+                            }
                             resetAutoHide()
                             true
                         }
                         Key.DirectionRight, Key.MediaFastForward -> {
-                            val dur = exoPlayer.duration.coerceAtLeast(0L)
-                            exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(dur))
+                            seekForwardTenSeconds()
                             resetAutoHide()
                             true
                         }
@@ -176,92 +239,127 @@ fun ExoPlayerTheaterScreen(
                 }
             }
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        if (exoPlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         AnimatedVisibility(
-            visible = showControls && !isInPictureInPictureMode,
+            visible = showControls && playbackError == null && !isInPictureInPictureMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.48f))
-                    .padding(36.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
-                Row(
-                    modifier = Modifier.align(Alignment.TopStart),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    TvClickIconButton(
-                        onClick = onClose,
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid,
-                        borderColor = Color.Transparent,
-                        focusedBorderColor = CrispWhite,
-                        modifier = Modifier
-                            .size(52.dp)
-                            .testTag("exoplayer_back_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Exit video")
-                    }
-                    Column {
-                        Text(
-                            text = video.title,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CrispWhite
-                        )
-                        Text(
-                            text = "${video.channel} • ${video.category.label}",
-                            fontSize = 15.sp,
-                            color = MutedSlate
-                        )
-                    }
-                }
-
-                Column(
+                val compactOverlay = maxWidth < 600.dp
+                val pad = if (compactOverlay) 16.dp else 32.dp
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .background(TheaterSurfaceGlass, RoundedCornerShape(18.dp))
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .fillMaxSize()
+                        .padding(pad)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = formatDuration(positionMs),
-                            color = ElectricCyan,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "D-Pad Left/Right: Seek 10s • OK: Play/Pause • Back: Exit",
-                            color = MutedSlate,
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            text = formatDuration(durationMs),
-                            color = CrispWhite,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        TvClickIconButton(
+                            onClick = onClose,
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            borderColor = Color.Transparent,
+                            focusedBorderColor = CrispWhite,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .testTag("exoplayer_back_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Exit video")
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = video.title,
+                                fontSize = if (compactOverlay) 18.sp else 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CrispWhite,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${video.channel} • ${video.category.label}",
+                                fontSize = if (compactOverlay) 13.sp else 15.sp,
+                                color = MutedSlate,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TvClickIconButton(
+                            onClick = onClose,
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = CoralDanger,
+                            focusedContentColor = TheaterVoid,
+                            borderColor = Color.Transparent,
+                            focusedBorderColor = CrispWhite,
+                            revealLabel = "Close Video",
+                            modifier = Modifier
+                                .size(52.dp)
+                                .testTag("exoplayer_close_button")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close video player")
+                        }
                     }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(TheaterSurfaceGlass, RoundedCornerShape(18.dp))
+                            .padding(if (compactOverlay) 14.dp else 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = formatDuration(positionMs),
+                                color = ElectricCyan,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!compactOverlay) {
+                                Text(
+                                    text = "D-Pad Left/Right: Seek 10s • OK: Play/Pause • Back: Exit",
+                                    color = MutedSlate,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = formatDuration(durationMs),
+                                color = CrispWhite,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -270,7 +368,9 @@ fun ExoPlayerTheaterScreen(
                     ) {
                         TvClickIconButton(
                             onClick = {
-                                exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                exoPlayer?.let { p ->
+                                    runCatching { p.seekTo((p.currentPosition - 10_000L).coerceAtLeast(0L)) }
+                                }
                                 resetAutoHide()
                             },
                             containerColor = TheaterSurfaceElevated,
@@ -286,7 +386,9 @@ fun ExoPlayerTheaterScreen(
 
                         TvClickIconButton(
                             onClick = {
-                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                exoPlayer?.let { p ->
+                                    runCatching { if (p.isPlaying) p.pause() else p.play() }
+                                }
                                 resetAutoHide()
                             },
                             containerColor = ElectricCyan,
@@ -306,8 +408,7 @@ fun ExoPlayerTheaterScreen(
 
                         TvClickIconButton(
                             onClick = {
-                                val dur = exoPlayer.duration.coerceAtLeast(0L)
-                                exoPlayer.seekTo((exoPlayer.currentPosition + 10_000L).coerceAtMost(dur))
+                                seekForwardTenSeconds()
                                 resetAutoHide()
                             },
                             containerColor = TheaterSurfaceElevated,
@@ -317,6 +418,89 @@ fun ExoPlayerTheaterScreen(
                             modifier = Modifier.size(52.dp)
                         ) {
                             Icon(Icons.Default.Forward10, contentDescription = "Forward 10s")
+                        }
+                        }
+                    }
+                }
+            }
+        }
+
+        playbackError?.let { err ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 480.dp)
+                    .padding(20.dp)
+                    .background(TheaterSurface, RoundedCornerShape(18.dp))
+                    .border(1.5.dp, CoralDanger, RoundedCornerShape(18.dp))
+                    .padding(20.dp)
+                    .testTag("exoplayer_error_card")
+            ) {
+                TvClickIconButton(
+                    onClick = onClose,
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = CoralDanger,
+                    focusedContentColor = TheaterVoid,
+                    revealLabel = "Close",
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(48.dp)
+                        .testTag("exoplayer_error_close_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close Playback Error")
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = CoralDanger, modifier = Modifier.size(30.dp))
+                    Text("Playback Error", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                    Text(err, fontSize = 14.sp, color = MutedSlate)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (exoPlayer != null) {
+                            TvClickButton(
+                                onClick = {
+                                    playbackError = null
+                                    runCatching {
+                                        exoPlayer.prepare()
+                                        exoPlayer.playWhenReady = true
+                                    }.onFailure {
+                                        playbackError = it.localizedMessage ?: "Retry failed"
+                                    }
+                                },
+                                containerColor = ElectricCyan,
+                                contentColor = TheaterVoid,
+                                focusedContainerColor = CrispWhite,
+                                focusedContentColor = TheaterVoid,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .focusRequester(retryFocus)
+                                    .testTag("exoplayer_retry_button")
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Retry", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        TvClickButton(
+                            onClick = onClose,
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = CoralDanger,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                        ) {
+                            Text("Close", fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

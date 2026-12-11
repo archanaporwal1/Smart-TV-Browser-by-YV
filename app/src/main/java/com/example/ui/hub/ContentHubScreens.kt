@@ -1,9 +1,12 @@
 package com.example.ui.hub
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -20,24 +23,27 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ChildCare
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -45,13 +51,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.local.DownloadRecordEntity
 import com.example.data.local.QuicklinkEntity
 import com.example.data.model.HubSection
@@ -61,11 +70,15 @@ import com.example.data.model.SmartOmniboxResolver
 import com.example.data.model.VideoCategory
 import com.example.data.model.VideoFeedItem
 import com.example.ui.BrowserUiState
+import com.example.ui.components.QuicklinkBrandLogo
+import com.example.ui.components.RevealPlacement
 import com.example.ui.components.TvClickButton
 import com.example.ui.components.TvClickCard
 import com.example.ui.components.TvClickIconButton
 import com.example.ui.components.TvClickSurface
+import com.example.ui.components.TvRevealIconButton
 import com.example.ui.components.VoiceSmartOmnibox
+import com.example.ui.components.YouTubeBrandLogo
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
@@ -82,12 +95,19 @@ import com.example.ui.theme.TheaterVoid
 @Composable
 fun ContentHubStage(
     uiState: BrowserUiState,
+    isCompactWidth: Boolean,
     onOmniboxChange: (String) -> Unit,
     onSubmitOmnibox: () -> Unit,
     onStartVoiceSearch: () -> Unit,
     onOpenEnginePicker: () -> Unit,
     onOpenTabSwitcher: () -> Unit,
+    onToggleAdBlocker: () -> Unit,
+    onToggleKidsMode: () -> Unit,
+    onToggleIncognito: () -> Unit,
+    onOpenVpn: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenBookmarks: () -> Unit,
+    onOpenHistory: () -> Unit,
     onOpenUrl: (String) -> Unit,
     onSelectVideoCategory: (VideoCategory) -> Unit,
     onPlayVideo: (VideoFeedItem) -> Unit,
@@ -100,121 +120,336 @@ fun ContentHubStage(
     onRefreshDownloads: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        // Persistent Top Search, Voice & Tab Status Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            VoiceSmartOmnibox(
-                query = uiState.omniboxInput,
-                activeEngine = uiState.preferences.searchEngine,
-                isVoiceListening = uiState.isVoiceListening,
-                onQueryChange = onOmniboxChange,
-                onSubmit = onSubmitOmnibox,
-                onVoiceClick = onStartVoiceSearch,
-                onOpenEnginePicker = onOpenEnginePicker,
-                modifier = Modifier.weight(1f)
-            )
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val compactLayout = isCompactWidth || maxWidth < 560.dp
+        val horizPad = if (compactLayout) 14.dp else 24.dp
+        val vertPad = if (compactLayout) 12.dp else 18.dp
+        val totalBlocked = uiState.tabs.sumOf { it.blockedCount }
 
-            TvClickSurface(
-                onClick = onOpenTabSwitcher,
-                shape = RoundedCornerShape(12.dp),
-                containerColor = TheaterSurfaceElevated,
-                contentColor = CrispWhite,
-                focusedContainerColor = ElectricCyan,
-                focusedContentColor = TheaterVoid,
-                borderColor = SubtleBorder,
-                focusedBorderColor = CrispWhite,
-                modifier = Modifier
-                    .height(52.dp)
-                    .testTag("hub_tabs_button")
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = horizPad, vertical = vertPad),
+            verticalArrangement = Arrangement.spacedBy(if (compactLayout) 12.dp else 16.dp)
+        ) {
+            val adBlockRevealLabel = if (uiState.preferences.adBlockerEnabled) {
+                if (totalBlocked > 0) "AdBlock ON ($totalBlocked blocked)" else "AdBlock ON"
+            } else {
+                "AdBlock OFF"
+            }
+
+            if (compactLayout) {
+                // Phone / Narrow Split-Screen Header: Full-width Omnibox + Clean Icon Utility Strip
+                VoiceSmartOmnibox(
+                    query = uiState.omniboxInput,
+                    activeEngine = uiState.preferences.searchEngine,
+                    isVoiceListening = uiState.isVoiceListening,
+                    onQueryChange = onOmniboxChange,
+                    onSubmit = onSubmitOmnibox,
+                    onVoiceClick = onStartVoiceSearch,
+                    onOpenEnginePicker = onOpenEnginePicker,
+                    compact = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Tab, contentDescription = "Tabs", modifier = Modifier.size(20.dp))
-                    Text("${uiState.tabs.size}", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    TvRevealIconButton(
+                        label = adBlockRevealLabel,
+                        onClick = onToggleAdBlocker,
+                        active = uiState.preferences.adBlockerEnabled,
+                        activeColor = EmeraldShield,
+                        showActiveDot = true,
+                        badgeText = if (uiState.preferences.adBlockerEnabled && totalBlocked > 0) "$totalBlocked" else null,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_adblocker_button")
+                    ) {
+                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = "Tabs (${uiState.tabs.size})",
+                        onClick = onOpenTabSwitcher,
+                        active = uiState.isIncognitoMode,
+                        activeColor = IncognitoPurple,
+                        badgeText = "${uiState.tabs.size}",
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_tabs_button")
+                    ) {
+                        Icon(Icons.Default.Tab, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = "Bookmarks (${uiState.bookmarks.size})",
+                        onClick = onOpenBookmarks,
+                        active = uiState.isBookmarksDrawerOpen && uiState.bookmarksDrawerInitialTab == 0,
+                        activeColor = GoldAccent,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_library_button")
+                    ) {
+                        Icon(Icons.Default.Bookmarks, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = "History (${uiState.history.size})",
+                        onClick = onOpenHistory,
+                        active = uiState.isBookmarksDrawerOpen && uiState.bookmarksDrawerInitialTab == 1,
+                        activeColor = ElectricCyan,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_history_button")
+                    ) {
+                        Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = if (uiState.preferences.kidsModeEnabled) "Kids Mode ON" else "Kids Mode",
+                        onClick = onToggleKidsMode,
+                        active = uiState.preferences.kidsModeEnabled,
+                        activeColor = KidsTeal,
+                        showActiveDot = true,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_kids_button")
+                    ) {
+                        Icon(Icons.Default.ChildCare, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = if (uiState.isIncognitoMode) "Incognito ON" else "Incognito",
+                        onClick = onToggleIncognito,
+                        active = uiState.isIncognitoMode,
+                        activeColor = IncognitoPurple,
+                        showActiveDot = true,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_incognito_button")
+                    ) {
+                        Icon(Icons.Default.VisibilityOff, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = if (uiState.vpnStatus.isConnected) "VPN ON (${uiState.vpnStatus.activeRegion.label})" else "VPN Shield",
+                        onClick = onOpenVpn,
+                        active = uiState.vpnStatus.isConnected,
+                        activeColor = EmeraldShield,
+                        showActiveDot = true,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_vpn_button")
+                    ) {
+                        Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = "Settings",
+                        onClick = onOpenSettings,
+                        active = false,
+                        activeColor = ElectricCyan,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_settings_button")
+                    ) {
+                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+                }
+            } else {
+                // Medium / Expanded / TV Header Row: Omnibox + Clean Icon-Only AdBlock & Tabs Buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    VoiceSmartOmnibox(
+                        query = uiState.omniboxInput,
+                        activeEngine = uiState.preferences.searchEngine,
+                        isVoiceListening = uiState.isVoiceListening,
+                        onQueryChange = onOmniboxChange,
+                        onSubmit = onSubmitOmnibox,
+                        onVoiceClick = onStartVoiceSearch,
+                        onOpenEnginePicker = onOpenEnginePicker,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    TvRevealIconButton(
+                        label = adBlockRevealLabel,
+                        onClick = onToggleAdBlocker,
+                        active = uiState.preferences.adBlockerEnabled,
+                        activeColor = EmeraldShield,
+                        showActiveDot = true,
+                        badgeText = if (uiState.preferences.adBlockerEnabled && totalBlocked > 0) "$totalBlocked" else null,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .testTag("hub_adblocker_button")
+                    ) {
+                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+
+                    TvRevealIconButton(
+                        label = "Tabs (${uiState.tabs.size})",
+                        onClick = onOpenTabSwitcher,
+                        active = uiState.isIncognitoMode,
+                        activeColor = IncognitoPurple,
+                        badgeText = "${uiState.tabs.size}",
+                        modifier = Modifier
+                            .size(52.dp)
+                            .testTag("hub_tabs_button")
+                    ) {
+                        Icon(Icons.Default.Tab, contentDescription = null, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+
+            // Active Mode Banners (Kids Mode / Incognito / Secure + VPN)
+            val hasModeBadges = uiState.preferences.kidsModeEnabled ||
+                uiState.isIncognitoMode ||
+                uiState.preferences.secureModeEnabled ||
+                uiState.vpnStatus.isConnected
+            if (hasModeBadges) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (uiState.preferences.kidsModeEnabled) {
+                        ModeBadgePill(
+                            label = "Kids Safe Mode • Educational Allowlist",
+                            color = KidsTeal,
+                            icon = Icons.Default.ChildCare
+                        )
+                    }
+                    if (uiState.isIncognitoMode) {
+                        ModeBadgePill(
+                            label = "Incognito Active",
+                            color = IncognitoPurple,
+                            icon = Icons.Default.VisibilityOff
+                        )
+                    }
+                    if (uiState.preferences.secureModeEnabled) {
+                        ModeBadgePill(
+                            label = "Secure HTTPS & Anti-Fingerprint",
+                            color = EmeraldShield,
+                            icon = Icons.Default.Shield
+                        )
+                    }
+                    if (uiState.vpnStatus.isConnected) {
+                        ModeBadgePill(
+                            label = "VPN: ${uiState.vpnStatus.activeRegion.label}",
+                            color = ElectricCyan,
+                            icon = Icons.Default.Shield
+                        )
+                    }
+                }
+            }
+
+            // Hub Body
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                when (uiState.activeHubSection) {
+                    HubSection.HOME -> HomeHubFeed(
+                        uiState = uiState,
+                        compactLayout = compactLayout,
+                        onOpenUrl = onOpenUrl,
+                        onPlayVideo = onPlayVideo,
+                        onOpenAddQuicklink = onOpenAddQuicklink,
+                        onOpenBookmarks = onOpenBookmarks,
+                        onOpenHistory = onOpenHistory
+                    )
+                    HubSection.VIDEOS -> VideosHubFeed(
+                        uiState = uiState,
+                        compactLayout = compactLayout,
+                        onSelectCategory = onSelectVideoCategory,
+                        onPlayVideo = onPlayVideo,
+                        onOpenUrl = onOpenUrl
+                    )
+                    HubSection.NEWS -> NewsHubFeed(
+                        uiState = uiState,
+                        compactLayout = compactLayout,
+                        onSelectLanguage = onSelectNewsLanguage,
+                        onRetry = onRetryNews,
+                        onOpenArticle = onOpenUrl
+                    )
+                    HubSection.QUICKLINKS -> QuicklinksHubGrid(
+                        quicklinks = uiState.quicklinks,
+                        compactLayout = compactLayout,
+                        onOpenUrl = onOpenUrl,
+                        onAddQuicklink = onOpenAddQuicklink,
+                        onDeleteQuicklink = onDeleteQuicklink
+                    )
+                    HubSection.DOWNLOADS -> DownloadsHubList(
+                        downloads = uiState.downloads,
+                        compactLayout = compactLayout,
+                        onRefresh = onRefreshDownloads,
+                        onOpenPdf = onOpenPdf,
+                        onDelete = onDeleteDownload
+                    )
                 }
             }
         }
+    }
+}
 
-        // Active Mode Banners (Kids Mode / Incognito / Secure + VPN)
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+
+@Composable
+private fun AdaptiveSectionHeader(
+    title: String,
+    compactLayout: Boolean,
+    subtitle: String? = null,
+    actions: @Composable () -> Unit
+) {
+    if (compactLayout) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (uiState.preferences.kidsModeEnabled) {
-                ModeBadgePill(
-                    label = "Kids Safe Mode • Educational Allowlist",
-                    color = KidsTeal,
-                    icon = Icons.Default.ChildCare
-                )
+            Column {
+                Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, fontSize = 13.sp, color = MutedSlate)
+                }
             }
-            if (uiState.isIncognitoMode) {
-                ModeBadgePill(
-                    label = "Incognito Active",
-                    color = IncognitoPurple,
-                    icon = Icons.Default.VisibilityOff
-                )
-            }
-            if (uiState.preferences.secureModeEnabled) {
-                ModeBadgePill(
-                    label = "Secure HTTPS & Anti-Fingerprint",
-                    color = EmeraldShield,
-                    icon = Icons.Default.Shield
-                )
-            }
-            if (uiState.vpnStatus.isConnected) {
-                ModeBadgePill(
-                    label = "VPN: ${uiState.vpnStatus.activeRegion.label}",
-                    color = ElectricCyan,
-                    icon = Icons.Default.Shield
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                actions()
             }
         }
-
-        // Hub Body
-        when (uiState.activeHubSection) {
-            HubSection.HOME -> HomeHubFeed(
-                uiState = uiState,
-                onOpenUrl = onOpenUrl,
-                onPlayVideo = onPlayVideo,
-                onOpenAddQuicklink = onOpenAddQuicklink,
-                onOpenBookmarks = onOpenBookmarks
-            )
-            HubSection.VIDEOS -> VideosHubFeed(
-                uiState = uiState,
-                onSelectCategory = onSelectVideoCategory,
-                onPlayVideo = onPlayVideo,
-                onOpenUrl = onOpenUrl
-            )
-            HubSection.NEWS -> NewsHubFeed(
-                uiState = uiState,
-                onSelectLanguage = onSelectNewsLanguage,
-                onRetry = onRetryNews,
-                onOpenArticle = onOpenUrl
-            )
-            HubSection.QUICKLINKS -> QuicklinksHubGrid(
-                quicklinks = uiState.quicklinks,
-                onOpenUrl = onOpenUrl,
-                onAddQuicklink = onOpenAddQuicklink,
-                onDeleteQuicklink = onDeleteQuicklink
-            )
-            HubSection.DOWNLOADS -> DownloadsHubList(
-                downloads = uiState.downloads,
-                onRefresh = onRefreshDownloads,
-                onOpenPdf = onOpenPdf,
-                onDelete = onDeleteDownload
-            )
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            ) {
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
+                if (!subtitle.isNullOrBlank()) {
+                    Text(subtitle, fontSize = 13.sp, color = MutedSlate)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                actions()
+            }
         }
     }
 }
@@ -222,143 +457,93 @@ fun ContentHubStage(
 @Composable
 private fun HomeHubFeed(
     uiState: BrowserUiState,
+    compactLayout: Boolean,
     onOpenUrl: (String) -> Unit,
     onPlayVideo: (VideoFeedItem) -> Unit,
     onOpenAddQuicklink: () -> Unit,
-    onOpenBookmarks: () -> Unit
+    onOpenBookmarks: () -> Unit,
+    onOpenHistory: () -> Unit
 ) {
     LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(if (compactLayout) 18.dp else 22.dp),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
-        if (!uiState.preferences.kidsModeEnabled) {
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(TheaterSurface, RoundedCornerShape(16.dp))
-                        .border(1.dp, SubtleBorder, RoundedCornerShape(16.dp))
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "YourView Living Room Engine",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CrispWhite
-                        )
-                        val totalBlocked = uiState.tabs.sumOf { it.blockedCount }
-                        Text(
-                            text = "Profile: ${uiState.preferences.userAgentMode.displayName} • Ads Blocked: $totalBlocked • ${if (uiState.preferences.adBlockerEnabled) "Shield Active" else "Shield Off"}",
-                            fontSize = 13.sp,
-                            color = MutedSlate
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TvClickButton(
-                            onClick = { onOpenUrl("https://news.yourview.in") },
-                            containerColor = GoldAccent.copy(alpha = 0.2f),
-                            contentColor = GoldAccent,
-                            focusedContainerColor = GoldAccent,
-                            focusedContentColor = TheaterVoid,
-                            borderColor = GoldAccent.copy(alpha = 0.55f),
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("hero_yourview_news_btn")
-                        ) {
-                            Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("news.yourview.in", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            AdaptiveSectionHeader(
+                title = "Quicklinks",
+                compactLayout = compactLayout
             ) {
-                Text("Quicklinks", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvClickButton(
-                        onClick = onOpenBookmarks,
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = CrispWhite,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("home_bookmarks_btn")
-                    ) {
-                        Text("Bookmarks (${uiState.bookmarks.size})", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    TvClickButton(
-                        onClick = onOpenAddQuicklink,
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = GoldAccent,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("home_add_quicklink_btn")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pin Link", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                TvRevealIconButton(
+                    label = "Bookmarks (${uiState.bookmarks.size})",
+                    onClick = onOpenBookmarks,
+                    badgeText = if (uiState.bookmarks.isNotEmpty()) "${uiState.bookmarks.size}" else null,
+                    activeColor = GoldAccent,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("home_bookmarks_btn")
+                ) {
+                    Icon(Icons.Default.Bookmarks, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+                TvRevealIconButton(
+                    label = "History (${uiState.history.size})",
+                    onClick = onOpenHistory,
+                    badgeText = if (uiState.history.isNotEmpty() && !uiState.isIncognitoMode) "${uiState.history.size.coerceAtMost(99)}" else null,
+                    activeColor = ElectricCyan,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("home_history_btn")
+                ) {
+                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+                TvRevealIconButton(
+                    label = "Pin Link",
+                    onClick = onOpenAddQuicklink,
+                    contentColor = GoldAccent,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("home_add_quicklink_btn")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(22.dp))
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(uiState.quicklinks, key = { it.id }) { link ->
                     QuicklinkTile(
                         item = link,
-                        onClick = { onOpenUrl(link.url) }
+                        onClick = { onOpenUrl(link.url) },
+                        modifier = Modifier.width(if (compactLayout) 156.dp else 184.dp)
                     )
                 }
             }
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            AdaptiveSectionHeader(
+                title = if (uiState.preferences.kidsModeEnabled) "Kids Cinema" else "Trending on YouTube",
+                compactLayout = compactLayout
             ) {
-                Text(
-                    text = if (uiState.preferences.kidsModeEnabled) "Kids Cinema" else "Trending on YouTube",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = CrispWhite
-                )
                 if (!uiState.preferences.kidsModeEnabled) {
-                    TvClickButton(
-                        onClick = { onOpenUrl("https://www.youtube.com/feed/trending") },
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = ElectricCyan,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid,
+                    TvRevealIconButton(
+                        label = "Open YouTube",
+                        onClick = { onOpenUrl("https://www.youtube.com") },
+                        borderColor = Color(0x66FF0000),
                         modifier = Modifier
-                            .height(48.dp)
+                            .size(48.dp)
                             .testTag("home_youtube_trending_btn")
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("YouTube Trending", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        YouTubeBrandLogo(size = 20.dp)
                     }
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(uiState.videos.take(8), key = { it.id }) { video ->
                     VideoFeedCard(
                         video = video,
                         onClick = { onPlayVideo(video) },
-                        modifier = Modifier.width(260.dp)
+                        modifier = Modifier.width(if (compactLayout) 220.dp else 260.dp)
                     )
                 }
             }
@@ -366,28 +551,25 @@ private fun HomeHubFeed(
 
         if (!uiState.preferences.kidsModeEnabled) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                AdaptiveSectionHeader(
+                    title = "YourView News (${uiState.preferences.newsLanguage.displayName})",
+                    compactLayout = compactLayout
                 ) {
-                    Text(
-                        text = "YourView News (${uiState.preferences.newsLanguage.displayName})",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CrispWhite
-                    )
-                    TvClickButton(
+                    TvRevealIconButton(
+                        label = "Open news.yourview.in",
                         onClick = { onOpenUrl("https://news.yourview.in") },
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = GoldAccent,
-                        focusedContainerColor = ElectricCyan,
-                        focusedContentColor = TheaterVoid,
+                        borderColor = GoldAccent.copy(alpha = 0.55f),
                         modifier = Modifier
-                            .height(48.dp)
+                            .size(48.dp)
                             .testTag("home_visit_news_btn")
                     ) {
-                        Text("Visit Site", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Image(
+                            painter = painterResource(id = R.drawable.yv_logo),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -402,6 +584,7 @@ private fun HomeHubFeed(
                         uiState.newsArticles.take(4).forEach { article ->
                             NewsArticleRow(
                                 article = article,
+                                compactLayout = compactLayout,
                                 onClick = { onOpenUrl(article.linkUrl) }
                             )
                         }
@@ -411,12 +594,21 @@ private fun HomeHubFeed(
 
             if (uiState.history.isNotEmpty() && !uiState.isIncognitoMode) {
                 item {
-                    Text(
-                        text = "Recently Visited",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CrispWhite
-                    )
+                    AdaptiveSectionHeader(
+                        title = "Recently Visited",
+                        compactLayout = compactLayout
+                    ) {
+                        TvRevealIconButton(
+                            label = "View All History (${uiState.history.size})",
+                            onClick = onOpenHistory,
+                            activeColor = ElectricCyan,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("home_view_all_history_btn")
+                        ) {
+                            Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(20.dp))
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(uiState.history.take(8), key = { it.id }) { hist ->
@@ -430,7 +622,7 @@ private fun HomeHubFeed(
                                 borderColor = SubtleBorder,
                                 focusedBorderColor = ElectricCyan,
                                 modifier = Modifier
-                                    .width(230.dp)
+                                    .width(if (compactLayout) 200.dp else 230.dp)
                                     .height(74.dp)
                             ) {
                                 Row(
@@ -451,6 +643,65 @@ private fun HomeHubFeed(
                     }
                 }
             }
+
+            item {
+                val totalBlocked = uiState.tabs.sumOf { it.blockedCount }
+                val heroSubtitle =
+                    "Profile: ${uiState.preferences.userAgentMode.displayName} • Ads Blocked: $totalBlocked • ${if (uiState.preferences.adBlockerEnabled) "Shield Active" else "Shield Off"}"
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(TheaterSurface, RoundedCornerShape(14.dp))
+                        .border(1.dp, SubtleBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.yv_logo),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "YourView Living Room Engine",
+                                fontSize = if (compactLayout) 16.sp else 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = CrispWhite
+                            )
+                            Text(text = heroSubtitle, fontSize = if (compactLayout) 12.sp else 13.sp, color = MutedSlate)
+                        }
+                    }
+                    TvRevealIconButton(
+                        label = "Open news.yourview.in",
+                        onClick = { onOpenUrl("https://news.yourview.in") },
+                        containerColor = GoldAccent.copy(alpha = 0.16f),
+                        borderColor = GoldAccent.copy(alpha = 0.55f),
+                        revealPlacement = RevealPlacement.Above,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hero_yourview_news_btn")
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.yv_logo),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -458,6 +709,7 @@ private fun HomeHubFeed(
 @Composable
 private fun VideosHubFeed(
     uiState: BrowserUiState,
+    compactLayout: Boolean,
     onSelectCategory: (VideoCategory) -> Unit,
     onPlayVideo: (VideoFeedItem) -> Unit,
     onOpenUrl: (String) -> Unit
@@ -468,73 +720,79 @@ private fun VideosHubFeed(
         VideoCategory.entries
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        AdaptiveSectionHeader(
+            title = if (uiState.preferences.kidsModeEnabled) "Kids Cinema" else "Videos • YouTube Trending",
+            subtitle = if (uiState.preferences.kidsModeEnabled) {
+                "Kid-safe educational & animated clips"
+            } else {
+                "Select any trending video to watch full-screen"
+            },
+            compactLayout = compactLayout
         ) {
-            LazyRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(visibleCategories) { cat ->
-                    val selected = cat == uiState.activeVideoCategory
-                    TvClickSurface(
-                        onClick = { onSelectCategory(cat) },
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
-                        contentColor = if (selected) TheaterVoid else CrispWhite,
-                        focusedContainerColor = CrispWhite,
-                        focusedContentColor = TheaterVoid,
-                        borderColor = if (selected) ElectricCyan else SubtleBorder,
-                        focusedBorderColor = ElectricCyan,
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("video_category_${cat.id}")
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(cat.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-
             if (!uiState.preferences.kidsModeEnabled) {
-                Spacer(modifier = Modifier.width(12.dp))
-                TvClickButton(
-                    onClick = { onOpenUrl("https://www.youtube.com/feed/trending") },
-                    containerColor = GoldAccent,
-                    contentColor = TheaterVoid,
-                    focusedContainerColor = CrispWhite,
-                    focusedContentColor = TheaterVoid,
+                TvRevealIconButton(
+                    label = "Open YouTube",
+                    onClick = { onOpenUrl("https://www.youtube.com") },
+                    borderColor = Color(0x66FF0000),
                     modifier = Modifier
-                        .height(48.dp)
+                        .size(48.dp)
                         .testTag("open_youtube_trending_btn")
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Open YouTube Trending", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    YouTubeBrandLogo(size = 20.dp)
+                }
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(visibleCategories) { cat ->
+                val selected = cat == uiState.activeVideoCategory
+                TvClickSurface(
+                    onClick = { onSelectCategory(cat) },
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
+                    contentColor = if (selected) TheaterVoid else CrispWhite,
+                    focusedContainerColor = CrispWhite,
+                    focusedContentColor = TheaterVoid,
+                    borderColor = if (selected) ElectricCyan else SubtleBorder,
+                    focusedBorderColor = ElectricCyan,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("video_category_${cat.id}")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(cat.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
 
         if (uiState.isVideosLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
                 CircularProgressIndicator(color = ElectricCyan)
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 240.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                columns = GridCells.Adaptive(minSize = if (compactLayout) 200.dp else 240.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(bottom = 24.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             ) {
                 items(uiState.videos, key = { it.id }) { video ->
                     VideoFeedCard(
@@ -551,49 +809,44 @@ private fun VideosHubFeed(
 @Composable
 private fun NewsHubFeed(
     uiState: BrowserUiState,
+    compactLayout: Boolean,
     onSelectLanguage: (NewsLanguage) -> Unit,
     onRetry: () -> Unit,
     onOpenArticle: (String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        AdaptiveSectionHeader(
+            title = "News • news.yourview.in",
+            subtitle = "Live headlines from YourView News & regional feeds",
+            compactLayout = compactLayout
         ) {
-            Column {
-                Text("News • news.yourview.in", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-                Text("Live headlines from YourView News & regional feeds", fontSize = 13.sp, color = MutedSlate)
+            TvRevealIconButton(
+                label = "Refresh News",
+                onClick = onRetry,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("news_refresh_btn")
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvClickButton(
-                    onClick = onRetry,
-                    containerColor = TheaterSurfaceElevated,
-                    contentColor = CrispWhite,
-                    focusedContainerColor = ElectricCyan,
-                    focusedContentColor = TheaterVoid,
+            TvRevealIconButton(
+                label = "Open news.yourview.in",
+                onClick = { onOpenArticle("https://news.yourview.in") },
+                borderColor = GoldAccent.copy(alpha = 0.6f),
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("open_yourview_news_site")
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.yv_logo),
+                    contentDescription = null,
                     modifier = Modifier
-                        .height(48.dp)
-                        .testTag("news_refresh_btn")
-                ) {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Refresh")
-                }
-                TvClickButton(
-                    onClick = { onOpenArticle("https://news.yourview.in") },
-                    containerColor = GoldAccent,
-                    contentColor = TheaterVoid,
-                    focusedContainerColor = CrispWhite,
-                    focusedContentColor = TheaterVoid,
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("open_yourview_news_site")
-                ) {
-                    Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Open news.yourview.in", fontWeight = FontWeight.Bold)
-                }
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                )
             }
         }
 
@@ -631,7 +884,12 @@ private fun NewsHubFeed(
 
         when {
             uiState.isNewsLoading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
                     CircularProgressIndicator(color = ElectricCyan)
                 }
             }
@@ -658,11 +916,18 @@ private fun NewsHubFeed(
             }
             else -> {
                 LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 24.dp)
                 ) {
                     items(uiState.newsArticles, key = { it.id }) { article ->
-                        NewsArticleRow(article = article, onClick = { onOpenArticle(article.linkUrl) })
+                        NewsArticleRow(
+                            article = article,
+                            compactLayout = compactLayout,
+                            onClick = { onOpenArticle(article.linkUrl) }
+                        )
                     }
                 }
             }
@@ -673,36 +938,92 @@ private fun NewsHubFeed(
 @Composable
 private fun QuicklinksHubGrid(
     quicklinks: List<QuicklinkEntity>,
+    compactLayout: Boolean,
     onOpenUrl: (String) -> Unit,
     onAddQuicklink: () -> Unit,
     onDeleteQuicklink: (Long) -> Unit
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 200.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        columns = GridCells.Adaptive(minSize = if (compactLayout) 160.dp else 220.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(quicklinks, key = { it.id }) { link ->
-            Box(modifier = Modifier.fillMaxWidth()) {
-                QuicklinkTile(
-                    item = link,
+            val accent = remember(link.accentHex) {
+                try {
+                    Color(android.graphics.Color.parseColor(link.accentHex))
+                } catch (_: Exception) {
+                    ElectricCyan
+                }
+            }
+            val host = remember(link.url) { SmartOmniboxResolver.extractHost(link.url).ifEmpty { link.url } }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+                    .background(TheaterSurface, RoundedCornerShape(14.dp))
+                    .border(1.5.dp, SubtleBorder, RoundedCornerShape(14.dp))
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TvClickSurface(
                     onClick = { onOpenUrl(link.url) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                TvClickIconButton(
-                    onClick = { onDeleteQuicklink(link.id) },
+                    shape = RoundedCornerShape(10.dp),
                     containerColor = TheaterSurfaceElevated,
-                    contentColor = MutedSlate,
-                    focusedContainerColor = CoralDanger,
-                    focusedContentColor = CrispWhite,
+                    contentColor = CrispWhite,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    borderColor = Color.Transparent,
+                    focusedBorderColor = CrispWhite,
+                    focusScale = 1.02f,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(48.dp)
+                        .weight(1f)
+                        .height(74.dp)
+                        .testTag("quicklink_grid_open_${link.id}")
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Remove ${link.title}", modifier = Modifier.size(18.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        QuicklinkBrandLogo(
+                            title = link.title,
+                            url = link.url,
+                            accentColor = accent,
+                            size = 40.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(link.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                text = host,
+                                fontSize = 12.sp,
+                                color = LocalContentColor.current.copy(alpha = 0.72f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                TvRevealIconButton(
+                    label = "Remove ${link.title}",
+                    onClick = { onDeleteQuicklink(link.id) },
+                    containerColor = TheaterSurface,
+                    contentColor = CoralDanger,
+                    focusedContainerColor = CoralDanger,
+                    focusedContentColor = TheaterVoid,
+                    borderColor = CoralDanger.copy(alpha = 0.35f),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("quicklink_grid_delete_${link.id}")
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -716,17 +1037,17 @@ private fun QuicklinksHubGrid(
                 focusedBorderColor = ElectricCyan,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(132.dp)
+                    .height(92.dp)
                     .testTag("add_quicklink_card")
             ) {
-                Column(
+                Row(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "Add Quicklink", tint = ElectricCyan, modifier = Modifier.size(28.dp))
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text("Add Quicklink", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = CrispWhite)
+                    Icon(Icons.Default.Add, contentDescription = "Add Quicklink", tint = ElectricCyan, modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Add Quicklink", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = CrispWhite)
                 }
             }
         }
@@ -736,28 +1057,25 @@ private fun QuicklinksHubGrid(
 @Composable
 private fun DownloadsHubList(
     downloads: List<DownloadRecordEntity>,
+    compactLayout: Boolean,
     onRefresh: () -> Unit,
     onOpenPdf: (DownloadRecordEntity) -> Unit,
     onDelete: (Long) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        AdaptiveSectionHeader(
+            title = "Downloads & Native PDF Reader",
+            compactLayout = compactLayout
         ) {
-            Text("Downloads & Native PDF Reader", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = CrispWhite)
-            TvClickButton(
+            TvRevealIconButton(
+                label = "Refresh Downloads",
                 onClick = onRefresh,
-                containerColor = TheaterSurfaceElevated,
-                contentColor = CrispWhite,
-                focusedContainerColor = ElectricCyan,
-                focusedContentColor = TheaterVoid,
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier.size(48.dp)
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Refresh", fontSize = 15.sp)
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -766,15 +1084,20 @@ private fun DownloadsHubList(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(TheaterSurface, RoundedCornerShape(16.dp))
-                    .padding(32.dp),
+                    .padding(if (compactLayout) 20.dp else 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(Icons.Default.Download, contentDescription = null, tint = MutedSlate, modifier = Modifier.size(44.dp))
-                Text("No downloads yet. Any PDF or file downloaded while browsing appears here.", color = MutedSlate, fontSize = 16.sp)
+                Text("No downloads yet. Any PDF or file downloaded while browsing appears here.", color = MutedSlate, fontSize = 15.sp)
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 items(downloads, key = { it.id }) { item ->
                     val isPdf = item.fileName.endsWith(".pdf", true) || item.mimeType.contains("pdf", true)
                     Row(
@@ -794,7 +1117,7 @@ private fun DownloadsHubList(
                             modifier = Modifier.weight(1f)
                         ) {
                             Row(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier.padding(if (compactLayout) 12.dp else 16.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -804,8 +1127,8 @@ private fun DownloadsHubList(
                                     tint = if (isPdf) GoldAccent else ElectricCyan
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.fileName, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${item.statusLabel} • ${if (isPdf && item.localUri.isNotBlank()) "Select to read PDF" else item.mimeType}", fontSize = 13.sp, color = MutedSlate)
+                                    Text(item.fileName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${item.statusLabel} • ${if (isPdf && item.localUri.isNotBlank()) "Select to read PDF" else item.mimeType}", fontSize = 13.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -816,6 +1139,7 @@ private fun DownloadsHubList(
                             contentColor = CoralDanger,
                             focusedContainerColor = CoralDanger,
                             focusedContentColor = TheaterVoid,
+                            revealLabel = "Remove ${item.fileName}",
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = "Remove download")
@@ -849,7 +1173,6 @@ private fun QuicklinkTile(
         borderColor = SubtleBorder,
         focusedBorderColor = ElectricCyan,
         modifier = modifier
-            .width(184.dp)
             .height(132.dp)
             .testTag("quicklink_${item.title}")
     ) {
@@ -859,18 +1182,15 @@ private fun QuicklinkTile(
                 .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(accent.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
-                    .border(1.dp, accent, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(item.title.take(1).uppercase(), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = accent)
-            }
+            QuicklinkBrandLogo(
+                title = item.title,
+                url = item.url,
+                accentColor = accent,
+                size = 40.dp
+            )
             Column {
-                Text(item.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(host, fontSize = 13.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(host, fontSize = 12.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -922,10 +1242,11 @@ private fun VideoFeedCard(
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(8.dp)
-                            .background(Color(0xCCDC2626), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                            .background(TheaterVoid.copy(alpha = 0.8f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("YT", fontSize = 11.sp, color = CrispWhite, fontWeight = FontWeight.Bold)
+                        YouTubeBrandLogo(size = 15.dp)
                     }
                 }
                 Box(
@@ -942,7 +1263,7 @@ private fun VideoFeedCard(
                 modifier = Modifier.padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text(video.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(video.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${video.channel} • ${video.category.label}", fontSize = 13.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -952,6 +1273,7 @@ private fun VideoFeedCard(
 @Composable
 private fun NewsArticleRow(
     article: NewsArticle,
+    compactLayout: Boolean,
     onClick: () -> Unit
 ) {
     TvClickSurface(
@@ -970,9 +1292,9 @@ private fun NewsArticleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(if (compactLayout) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (compactLayout) 10.dp else 14.dp)
         ) {
             if (article.imageUrl.isNotBlank()) {
                 AsyncImage(
@@ -980,13 +1302,22 @@ private fun NewsArticleRow(
                     contentDescription = article.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(width = 112.dp, height = 68.dp)
+                        .size(
+                            width = if (compactLayout) 84.dp else 112.dp,
+                            height = if (compactLayout) 60.dp else 68.dp
+                        )
                         .clip(RoundedCornerShape(10.dp))
                         .background(TheaterVoid)
                 )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(article.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = article.title,
+                    fontSize = if (compactLayout) 15.sp else 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
                 if (article.summary.isNotBlank()) {
                     Text(article.summary, fontSize = 13.sp, color = MutedSlate, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -1007,8 +1338,10 @@ private fun NewsArticleRow(
                             article.source.takeIf { it.isNotBlank() },
                             article.publishedAt.takeIf { it.isNotBlank() }
                         ).joinToString(" • "),
-                        fontSize = 13.sp,
-                        color = if (article.isFromYourView) ElectricCyan else GoldAccent
+                        fontSize = 12.sp,
+                        color = if (article.isFromYourView) ElectricCyan else GoldAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1021,7 +1354,7 @@ private fun NewsArticleRow(
 private fun ModeBadgePill(
     label: String,
     color: Color,
-    icon: androidx.compose.ui.graphics.vector.ImageVector
+    icon: ImageVector
 ) {
     Row(
         modifier = Modifier

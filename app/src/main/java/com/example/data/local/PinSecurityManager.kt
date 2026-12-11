@@ -8,52 +8,74 @@ import java.security.MessageDigest
 
 class PinSecurityManager(context: Context) {
 
+    private val appContext = context.applicationContext
+
+    private val fallbackPrefs: SharedPreferences by lazy {
+        appContext.getSharedPreferences(
+            "yv_tv_browser_secure_pins_fallback",
+            Context.MODE_PRIVATE
+        )
+    }
+
     private val prefs: SharedPreferences by lazy {
         try {
-            val masterKey = MasterKey.Builder(context.applicationContext)
+            val masterKey = MasterKey.Builder(appContext)
                 .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
                 .build()
             EncryptedSharedPreferences.create(
-                context.applicationContext,
+                appContext,
                 "yv_tv_browser_secure_pins",
                 masterKey,
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (_: Exception) {
-            // Fallback for test environments without AndroidKeyStore hardware backing
-            context.applicationContext.getSharedPreferences(
-                "yv_tv_browser_secure_pins_fallback",
-                Context.MODE_PRIVATE
-            )
+        } catch (_: Throwable) {
+            fallbackPrefs
         }
     }
 
-    fun hasIncognitoPin(): Boolean = !prefs.getString(KEY_INCOGNITO_PIN_HASH, null).isNullOrEmpty()
+    private fun safeGetString(key: String): String? {
+        return runCatching { prefs.getString(key, null) }
+            .getOrElse { fallbackPrefs.getString(key, null) }
+    }
 
-    fun hasKidsPin(): Boolean = !prefs.getString(KEY_KIDS_PIN_HASH, null).isNullOrEmpty()
+    private fun safePutString(key: String, value: String) {
+        val written = runCatching { prefs.edit().putString(key, value).apply() }.isSuccess
+        if (!written) {
+            fallbackPrefs.edit().putString(key, value).apply()
+        }
+    }
+
+    private fun safeRemove(key: String) {
+        runCatching { prefs.edit().remove(key).apply() }
+        fallbackPrefs.edit().remove(key).apply()
+    }
+
+    fun hasIncognitoPin(): Boolean = !safeGetString(KEY_INCOGNITO_PIN_HASH).isNullOrEmpty()
+
+    fun hasKidsPin(): Boolean = !safeGetString(KEY_KIDS_PIN_HASH).isNullOrEmpty()
 
     fun setIncognitoPin(pin: String) {
         if (pin.length != 4) return
-        prefs.edit().putString(KEY_INCOGNITO_PIN_HASH, hashPin(pin)).apply()
+        safePutString(KEY_INCOGNITO_PIN_HASH, hashPin(pin))
     }
 
     fun clearIncognitoPin() {
-        prefs.edit().remove(KEY_INCOGNITO_PIN_HASH).apply()
+        safeRemove(KEY_INCOGNITO_PIN_HASH)
     }
 
     fun verifyIncognitoPin(pin: String): Boolean {
-        val saved = prefs.getString(KEY_INCOGNITO_PIN_HASH, null) ?: return true
+        val saved = safeGetString(KEY_INCOGNITO_PIN_HASH) ?: return true
         return saved == hashPin(pin)
     }
 
     fun setKidsPin(pin: String) {
         if (pin.length != 4) return
-        prefs.edit().putString(KEY_KIDS_PIN_HASH, hashPin(pin)).apply()
+        safePutString(KEY_KIDS_PIN_HASH, hashPin(pin))
     }
 
     fun verifyKidsPin(pin: String): Boolean {
-        val saved = prefs.getString(KEY_KIDS_PIN_HASH, null) ?: return false
+        val saved = safeGetString(KEY_KIDS_PIN_HASH) ?: return false
         return saved == hashPin(pin)
     }
 

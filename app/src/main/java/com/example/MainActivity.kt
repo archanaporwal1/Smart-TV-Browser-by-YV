@@ -5,7 +5,10 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
+import android.app.UiModeManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -33,14 +36,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -61,24 +77,31 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.material3.Text
 import com.example.data.model.HubSection
 import com.example.ui.BrowserUiState
 import com.example.ui.BrowserViewModel
 import com.example.ui.browser.AutoHidingTopBrowserBar
 import com.example.ui.browser.MultiTabWebViewStage
+import com.example.ui.components.RevealPlacement
 import com.example.ui.components.TvClickButton
+import com.example.ui.components.TvClickIconButton
 import com.example.ui.hub.ContentHubStage
+import com.example.ui.hub.MobileBottomNavigationBar
+import com.example.ui.hub.TvCompactNavigationRail
 import com.example.ui.hub.TvNavigationRail
 import com.example.ui.media.ExoPlayerTheaterScreen
 import com.example.ui.media.NativePdfViewerScreen
 import com.example.ui.overlays.AddQuicklinkDialog
 import com.example.ui.overlays.BookmarksAndHistoryDrawer
+import com.example.ui.overlays.LinkContextDialog
+import com.example.ui.overlays.PageInfoDialog
 import com.example.ui.overlays.PinEntryDialog
 import com.example.ui.overlays.SearchEnginePickerDialog
 import com.example.ui.overlays.SettingsDialog
 import com.example.ui.overlays.TabSwitcherDialog
 import com.example.ui.overlays.VpnControlDialog
+import com.example.ui.overlays.WebLoadErrorOverlay
+import com.example.ui.overlays.WebSafetyAlertScreen
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GoldAccent
@@ -111,18 +134,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(WindowInsetsCompat.Type.statusBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        runCatching {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            val isTvDevice = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+            if (isTvDevice) {
+                WindowInsetsControllerCompat(window, window.decorView).apply {
+                    hide(WindowInsetsCompat.Type.statusBars())
+                    systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            }
         }
 
-        ContextCompat.registerReceiver(
-            this,
-            pipMediaReceiver,
-            IntentFilter(ACTION_PIP_PLAY_PAUSE),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        runCatching {
+            ContextCompat.registerReceiver(
+                this,
+                pipMediaReceiver,
+                IntentFilter(ACTION_PIP_PLAY_PAUSE),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
 
         handleDeepLinkIntent(intent)
 
@@ -147,8 +178,10 @@ class MainActivity : ComponentActivity() {
                     isPipSupported = isPipSupported,
                     pipPlayPauseSignal = pipPlayPauseSignal,
                     onVideoBoundsChanged = { rect ->
-                        pipSourceRect = rect
-                        updatePictureInPictureParams(uiState)
+                        if (pipSourceRect != rect) {
+                            pipSourceRect = rect
+                            updatePictureInPictureParams(uiState)
+                        }
                     },
                     onRequestEnterPip = { enterBrowserPip(uiState) }
                 )
@@ -188,27 +221,29 @@ class MainActivity : ComponentActivity() {
 
     private fun buildPipParams(uiState: BrowserUiState): PictureInPictureParams? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
-        val shouldAutoEnter = shouldAutoEnterPip(uiState)
-        val builder = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .setActions(listOf(buildPlayPausePipAction()))
+        return runCatching {
+            val shouldAutoEnter = shouldAutoEnterPip(uiState)
+            val builder = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .setActions(listOf(buildPlayPausePipAction()))
 
-        pipSourceRect?.let { rect ->
-            if (!rect.isEmpty) {
-                builder.setSourceRectHint(rect)
+            pipSourceRect?.let { rect ->
+                if (!rect.isEmpty) {
+                    builder.setSourceRectHint(rect)
+                }
             }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(shouldAutoEnter)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            builder.setTitle(getString(R.string.app_name))
-            val subtitle = uiState.activePlayerVideo?.title ?: uiState.activeTab.title
-            if (subtitle.isNotBlank()) {
-                builder.setSubtitle(subtitle)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setAutoEnterEnabled(shouldAutoEnter)
             }
-        }
-        return builder.build()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                builder.setTitle(getString(R.string.app_name))
+                val subtitle = uiState.activePlayerVideo?.title ?: uiState.activeTab.title
+                if (subtitle.isNotBlank()) {
+                    builder.setSubtitle(subtitle)
+                }
+            }
+            builder.build()
+        }.getOrNull()
     }
 
     private fun buildPlayPausePipAction(): RemoteAction {
@@ -402,7 +437,56 @@ private fun SmartTvBrowserApp(
         if (granted) {
             launchSpeechRecognition()
         } else {
-            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            runCatching {
+                recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }.onFailure {
+                viewModel.showToast("Microphone permission prompt is unavailable")
+            }
+        }
+    }
+
+    fun copyUrlToClipboard(url: String) {
+        if (url.isBlank()) return
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("URL", url))
+            viewModel.showToast("Link copied to clipboard")
+        }.onFailure {
+            viewModel.showToast("Could not copy link")
+        }
+    }
+
+    fun shareUrlWithChooser(url: String, title: String) {
+        if (url.isBlank()) return
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "Shared Link" })
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(shareIntent, "Share Link"))
+        }.onFailure {
+            copyUrlToClipboard(url)
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.startVpnService()
+    }
+
+    fun startVpnWithNotificationCheck() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }.onFailure {
+                viewModel.startVpnService()
+            }
+        } else {
+            viewModel.startVpnService()
         }
     }
 
@@ -410,7 +494,7 @@ private fun SmartTvBrowserApp(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            viewModel.startVpnService()
+            startVpnWithNotificationCheck()
         } else {
             viewModel.showToast("VPN permission was declined")
         }
@@ -423,9 +507,13 @@ private fun SmartTvBrowserApp(
         }
         val prepareIntent = runCatching { VpnService.prepare(context) }.getOrNull()
         if (prepareIntent == null) {
-            viewModel.startVpnService()
+            startVpnWithNotificationCheck()
         } else {
-            vpnPermissionLauncher.launch(prepareIntent)
+            runCatching {
+                vpnPermissionLauncher.launch(prepareIntent)
+            }.onFailure {
+                viewModel.showToast("VPN permission dialog is unavailable on this TV")
+            }
         }
     }
 
@@ -435,15 +523,21 @@ private fun SmartTvBrowserApp(
         uiState.isSettingsOpen ||
         uiState.isBookmarksDrawerOpen ||
         uiState.isAddQuicklinkOpen ||
+        uiState.isPageInfoOpen ||
+        uiState.pendingLinkContext != null ||
+        uiState.webSafetyAlert != null ||
         uiState.pinPromptMode != null ||
         uiState.activePlayerVideo != null ||
         uiState.activePdfDownload != null
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(TheaterVoid)
     ) {
+        val isCompactWidth = maxWidth < 600.dp
+        val isMediumWidth = maxWidth >= 600.dp && maxWidth < 840.dp
+
         if (uiState.isBrowserOpen) {
             Box(modifier = Modifier.fillMaxSize()) {
                 MultiTabWebViewStage(
@@ -476,10 +570,29 @@ private fun SmartTvBrowserApp(
                     onKidsBlockedUrl = {
                         viewModel.showToast("Blocked by Kids Safe Mode • Educational allowlist active")
                     },
+                    onFindResultsUpdated = { tabId, ordinal, total ->
+                        viewModel.onFindResultsUpdated(tabId, ordinal, total)
+                    },
+                    onWebSafetyAlert = { alert -> viewModel.onWebSafetyAlert(alert) },
+                    onWebLoadFailure = { failure -> viewModel.onWebLoadFailure(failure) },
+                    onRendererRecovered = { tabId, lastUrl -> viewModel.onRendererRecovered(tabId, lastUrl) },
+                    onLinkLongPressed = { url, label -> viewModel.onLinkLongPressed(url, label) },
+                    onYouTubeSignInGate = { tabId, videoId -> viewModel.onYouTubeSignInGate(tabId, videoId) },
                     onDownloadRequested = { url, ua, disposition, mime ->
                         viewModel.enqueueDownload(url, ua, disposition, mime)
                     }
                 )
+
+                val activeFailure = uiState.webLoadFailure
+                if (activeFailure != null && activeFailure.tabId == uiState.activeTabId && !uiState.isInPictureInPictureMode) {
+                    WebLoadErrorOverlay(
+                        failure = activeFailure,
+                        canGoBack = uiState.activeTab.canGoBack,
+                        onRetry = { viewModel.retryFailedPage() },
+                        onGoBack = { viewModel.goBack() },
+                        onReturnToHub = { viewModel.returnToContentHub() }
+                    )
+                }
 
                 if (!uiState.isInPictureInPictureMode) {
                     AutoHidingTopBrowserBar(
@@ -497,20 +610,90 @@ private fun SmartTvBrowserApp(
                         onOpenTabSwitcher = { viewModel.setTabSwitcherOpen(true) },
                         onCycleUserAgent = { viewModel.cycleUserAgentMode() },
                         onToggleBookmark = { viewModel.toggleBookmarkCurrentPage() },
-                        onOpenBookmarksDrawer = { viewModel.setBookmarksDrawerOpen(true) },
+                        onOpenBookmarksDrawer = { viewModel.setBookmarksDrawerOpen(true, 0) },
+                        onOpenHistoryDrawer = { viewModel.setBookmarksDrawerOpen(true, 1) },
+                        onCloseActiveTab = { viewModel.closeTab(uiState.activeTabId) },
+                        onOpenPageInfo = { viewModel.setPageInfoOpen(true) },
+                        onOpenFindInPage = { viewModel.openFindInPage() },
+                        onFindQueryChange = { viewModel.updateFindQuery(it) },
+                        onFindNext = { forward -> viewModel.findNextMatch(forward) },
+                        onCloseFindInPage = { viewModel.closeFindInPage() },
+                        onScrollToTop = { viewModel.scrollToTopActiveTab() },
                         onToggleCursorMode = { viewModel.toggleCursorMode() },
                         onZoomOut = { viewModel.zoomOutActiveTab() },
                         onZoomIn = { viewModel.zoomInActiveTab() },
+                        onResetZoom = { viewModel.resetZoomActiveTab() },
+                        onPlayYouTubeAsGuest = { viewModel.playCurrentYouTubeAsGuest() },
                         onToggleIncognito = { viewModel.requestToggleIncognito() },
+                        onToggleAdBlocker = { viewModel.toggleAdBlocker() },
                         onOpenVpnDialog = { viewModel.setVpnDialogOpen(true) },
                         onEnterPip = onRequestEnterPip,
                         onOpenDownloads = { viewModel.selectHubSection(HubSection.DOWNLOADS) },
                         onOpenSettings = { viewModel.setSettingsOpen(true) },
+                        onHideBar = { viewModel.setTopBarVisible(false) },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .windowInsetsPadding(WindowInsets.safeDrawing)
                     )
+
+                    if (!uiState.isTopBarVisible && !uiState.isFullscreenVideo && !hasModalOpen) {
+                        com.example.ui.components.TvRevealIconButton(
+                            label = "Show Toolbar",
+                            onClick = { viewModel.setTopBarVisible(true) },
+                            containerColor = TheaterSurfaceGlass,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            borderColor = SubtleBorder,
+                            focusedBorderColor = CrispWhite,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .windowInsetsPadding(WindowInsets.safeDrawing)
+                                .padding(top = 12.dp, end = 16.dp)
+                                .size(48.dp)
+                                .testTag("show_top_bar_button")
+                        ) {
+                            Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(22.dp))
+                        }
+                    }
                 }
+            }
+        } else if (isCompactWidth) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                ContentHubStage(
+                    uiState = uiState,
+                    isCompactWidth = true,
+                    onOmniboxChange = { viewModel.updateOmniboxInput(it) },
+                    onSubmitOmnibox = { viewModel.submitOmnibox() },
+                    onStartVoiceSearch = { requestVoiceSearch() },
+                    onOpenEnginePicker = { viewModel.setSearchEnginePickerOpen(true) },
+                    onOpenTabSwitcher = { viewModel.setTabSwitcherOpen(true) },
+                    onToggleAdBlocker = { viewModel.toggleAdBlocker() },
+                    onToggleKidsMode = { viewModel.requestToggleKidsMode() },
+                    onToggleIncognito = { viewModel.requestToggleIncognito() },
+                    onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                    onOpenSettings = { viewModel.setSettingsOpen(true) },
+                    onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true, 0) },
+                    onOpenHistory = { viewModel.setBookmarksDrawerOpen(true, 1) },
+                    onOpenUrl = { viewModel.openUrlInActiveTab(it) },
+                    onSelectVideoCategory = { viewModel.selectVideoCategory(it) },
+                    onPlayVideo = { viewModel.openVideoPlayer(it) },
+                    onSelectNewsLanguage = { viewModel.selectNewsLanguage(it) },
+                    onRetryNews = { viewModel.loadRegionalNews() },
+                    onOpenAddQuicklink = { viewModel.setAddQuicklinkOpen(true) },
+                    onDeleteQuicklink = { viewModel.deleteQuicklink(it) },
+                    onOpenPdf = { viewModel.openPdfViewer(it) },
+                    onDeleteDownload = { viewModel.deleteDownloadRecord(it) },
+                    onRefreshDownloads = { viewModel.refreshDownloadsStatus() },
+                    modifier = Modifier
+                        .weight(1f)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                )
+
+                MobileBottomNavigationBar(
+                    uiState = uiState,
+                    onSelectSection = { viewModel.selectHubSection(it) }
+                )
             }
         } else {
             Row(
@@ -518,23 +701,47 @@ private fun SmartTvBrowserApp(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
-                TvNavigationRail(
-                    uiState = uiState,
-                    onSelectSection = { viewModel.selectHubSection(it) },
-                    onToggleKidsMode = { viewModel.requestToggleKidsMode() },
-                    onToggleIncognito = { viewModel.requestToggleIncognito() },
-                    onOpenVpn = { viewModel.setVpnDialogOpen(true) },
-                    onOpenSettings = { viewModel.setSettingsOpen(true) }
-                )
+                if (isMediumWidth) {
+                    TvCompactNavigationRail(
+                        uiState = uiState,
+                        onSelectSection = { viewModel.selectHubSection(it) },
+                        onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true, 0) },
+                        onOpenHistory = { viewModel.setBookmarksDrawerOpen(true, 1) },
+                        onToggleAdBlocker = { viewModel.toggleAdBlocker() },
+                        onToggleKidsMode = { viewModel.requestToggleKidsMode() },
+                        onToggleIncognito = { viewModel.requestToggleIncognito() },
+                        onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                        onOpenSettings = { viewModel.setSettingsOpen(true) }
+                    )
+                } else {
+                    TvNavigationRail(
+                        uiState = uiState,
+                        onSelectSection = { viewModel.selectHubSection(it) },
+                        onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true, 0) },
+                        onOpenHistory = { viewModel.setBookmarksDrawerOpen(true, 1) },
+                        onToggleAdBlocker = { viewModel.toggleAdBlocker() },
+                        onToggleKidsMode = { viewModel.requestToggleKidsMode() },
+                        onToggleIncognito = { viewModel.requestToggleIncognito() },
+                        onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                        onOpenSettings = { viewModel.setSettingsOpen(true) }
+                    )
+                }
 
                 ContentHubStage(
                     uiState = uiState,
+                    isCompactWidth = false,
                     onOmniboxChange = { viewModel.updateOmniboxInput(it) },
                     onSubmitOmnibox = { viewModel.submitOmnibox() },
                     onStartVoiceSearch = { requestVoiceSearch() },
                     onOpenEnginePicker = { viewModel.setSearchEnginePickerOpen(true) },
                     onOpenTabSwitcher = { viewModel.setTabSwitcherOpen(true) },
-                    onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true) },
+                    onToggleAdBlocker = { viewModel.toggleAdBlocker() },
+                    onToggleKidsMode = { viewModel.requestToggleKidsMode() },
+                    onToggleIncognito = { viewModel.requestToggleIncognito() },
+                    onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                    onOpenSettings = { viewModel.setSettingsOpen(true) },
+                    onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true, 0) },
+                    onOpenHistory = { viewModel.setBookmarksDrawerOpen(true, 1) },
                     onOpenUrl = { viewModel.openUrlInActiveTab(it) },
                     onSelectVideoCategory = { viewModel.selectVideoCategory(it) },
                     onPlayVideo = { viewModel.openVideoPlayer(it) },
@@ -572,9 +779,11 @@ private fun SmartTvBrowserApp(
                 TabSwitcherDialog(
                     tabs = uiState.tabs,
                     activeTabId = uiState.activeTabId,
+                    recentlyClosedCount = uiState.recentlyClosedTabs.size,
                     onSelectTab = { viewModel.selectTab(it) },
                     onCloseTab = { viewModel.closeTab(it) },
                     onNewTab = { incognito -> viewModel.openNewTab(incognito = incognito) },
+                    onReopenClosedTab = { viewModel.reopenLastClosedTab() },
                     onDismiss = { viewModel.setTabSwitcherOpen(false) }
                 )
             }
@@ -616,9 +825,17 @@ private fun SmartTvBrowserApp(
                 BookmarksAndHistoryDrawer(
                     bookmarks = uiState.bookmarks,
                     history = uiState.history,
+                    initialTab = uiState.bookmarksDrawerInitialTab,
+                    onTabChanged = { viewModel.setBookmarksDrawerTab(it) },
                     onOpenUrl = { viewModel.openUrlInActiveTab(it) },
+                    onOpenInNewTab = { viewModel.openUrlInNewTab(it) },
+                    onPinQuicklink = { title, url -> viewModel.pinLinkToQuicklinks(title, url) },
+                    onBookmarkFromHistory = { title, url -> viewModel.saveBookmark(title, url) },
+                    onEditBookmark = { id, title, url -> viewModel.editBookmark(id, title, url) },
                     onDeleteBookmark = { viewModel.deleteBookmark(it) },
                     onDeleteHistory = { viewModel.deleteHistory(it) },
+                    onClearHistoryLastHour = { viewModel.clearHistoryLastHour() },
+                    onClearHistoryToday = { viewModel.clearHistoryToday() },
                     onClearHistory = { viewModel.clearHistory() },
                     onDismiss = { viewModel.setBookmarksDrawerOpen(false) }
                 )
@@ -628,6 +845,52 @@ private fun SmartTvBrowserApp(
                 AddQuicklinkDialog(
                     onAddQuicklink = { title, url -> viewModel.addQuicklink(title, url) },
                     onDismiss = { viewModel.setAddQuicklinkOpen(false) }
+                )
+            }
+
+            if (uiState.isPageInfoOpen) {
+                PageInfoDialog(
+                    tab = uiState.activeTab,
+                    isBookmarked = uiState.isCurrentUrlBookmarked,
+                    preferences = uiState.preferences,
+                    vpnConnected = uiState.vpnStatus.isConnected,
+                    onToggleBookmark = { viewModel.toggleBookmarkCurrentPage() },
+                    onPinQuicklink = { viewModel.pinCurrentPageToQuicklinks() },
+                    onCopyUrl = { copyUrlToClipboard(it) },
+                    onShareUrl = { url, title -> shareUrlWithChooser(url, title) },
+                    onScrollToTop = { viewModel.scrollToTopActiveTab() },
+                    onReload = { viewModel.reloadOrStop() },
+                    onPlayYouTubeAsGuest = { viewModel.playCurrentYouTubeAsGuest() },
+                    onDismiss = { viewModel.setPageInfoOpen(false) }
+                )
+            }
+
+            uiState.pendingLinkContext?.let { linkInfo ->
+                LinkContextDialog(
+                    linkInfo = linkInfo,
+                    onOpenInCurrentTab = { viewModel.openUrlInActiveTab(linkInfo.url) },
+                    onOpenInNewTab = { viewModel.openUrlInNewTab(linkInfo.url) },
+                    onBookmarkLink = {
+                        viewModel.saveBookmark(linkInfo.label, linkInfo.url)
+                        viewModel.dismissLinkContext()
+                    },
+                    onPinQuicklink = {
+                        viewModel.pinLinkToQuicklinks(linkInfo.label, linkInfo.url)
+                        viewModel.dismissLinkContext()
+                    },
+                    onCopyLink = {
+                        copyUrlToClipboard(linkInfo.url)
+                        viewModel.dismissLinkContext()
+                    },
+                    onDismiss = { viewModel.dismissLinkContext() }
+                )
+            }
+
+            uiState.webSafetyAlert?.let { alert ->
+                WebSafetyAlertScreen(
+                    alert = alert,
+                    onGoBackToSafety = { viewModel.dismissWebSafetyAlertAndGoBack() },
+                    onProceedAnyway = { viewModel.proceedUnsafeSslOnce() }
                 )
             }
 
@@ -644,19 +907,22 @@ private fun SmartTvBrowserApp(
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(24.dp)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(16.dp)
+                        .widthIn(max = 520.dp)
                         .background(TheaterSurfaceGlass, RoundedCornerShape(14.dp))
                         .border(1.dp, GoldAccent, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                         .testTag("popup_blocked_banner"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
                         text = "Popup blocked",
                         color = CrispWhite,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     if (popup.targetUrl.isNotBlank()) {
                         TvClickButton(
@@ -670,15 +936,19 @@ private fun SmartTvBrowserApp(
                             Text("Allow", fontWeight = FontWeight.Bold)
                         }
                     }
-                    TvClickButton(
+                    TvClickIconButton(
                         onClick = { viewModel.dismissPendingPopup() },
                         containerColor = TheaterVoid,
                         contentColor = MutedSlate,
                         focusedContainerColor = ElectricCyan,
                         focusedContentColor = TheaterVoid,
-                        modifier = Modifier.height(48.dp)
+                        revealLabel = "Close Popup Alert",
+                        revealPlacement = RevealPlacement.Above,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("popup_close_button")
                     ) {
-                        Text("Dismiss")
+                        Icon(Icons.Default.Close, contentDescription = "Dismiss popup alert")
                     }
                 }
             }
@@ -689,19 +959,21 @@ private fun SmartTvBrowserApp(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 24.dp)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
             ) {
                 Box(
                     modifier = Modifier
+                        .widthIn(max = 560.dp)
                         .background(TheaterSurfaceGlass, RoundedCornerShape(14.dp))
                         .border(1.dp, SubtleBorder, RoundedCornerShape(14.dp))
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                        .padding(horizontal = 18.dp, vertical = 12.dp)
                         .testTag("status_toast")
                 ) {
                     Text(
                         text = uiState.statusToast.orEmpty(),
                         color = CrispWhite,
-                        fontSize = 15.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                 }

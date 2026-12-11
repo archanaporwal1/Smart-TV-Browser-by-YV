@@ -30,23 +30,35 @@ interface BrowserDao {
     @Query("SELECT * FROM bookmarks ORDER BY createdAt DESC")
     fun observeBookmarks(): Flow<List<BookmarkEntity>>
 
+    @Query("SELECT * FROM bookmarks")
+    suspend fun getAllBookmarks(): List<BookmarkEntity>
+
     @Query("SELECT * FROM bookmarks WHERE url = :url LIMIT 1")
     suspend fun getBookmarkByUrl(url: String): BookmarkEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertBookmark(bookmark: BookmarkEntity): Long
 
+    @Query("UPDATE bookmarks SET title = :title, url = :url WHERE id = :id")
+    suspend fun updateBookmark(id: Long, title: String, url: String)
+
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun deleteBookmarkById(id: Long)
 
-    @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT 200")
+    @Query("SELECT * FROM history ORDER BY visitedAt DESC LIMIT 400")
     fun observeHistory(): Flow<List<HistoryEntity>>
 
     @Insert
     suspend fun insertHistory(entry: HistoryEntity)
 
+    @Query("DELETE FROM history WHERE url = :url")
+    suspend fun deleteHistoryByUrl(url: String)
+
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteHistoryById(id: Long)
+
+    @Query("DELETE FROM history WHERE visitedAt >= :sinceTimestamp")
+    suspend fun clearHistorySince(sinceTimestamp: Long)
 
     @Query("DELETE FROM history")
     suspend fun clearHistory()
