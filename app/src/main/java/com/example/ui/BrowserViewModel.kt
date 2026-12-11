@@ -931,19 +931,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         } else if (!repository.hasKidsPin()) {
             _session.update { it.copy(pinPromptMode = PinPromptMode.SET_KIDS_PIN, pinError = null) }
         } else {
+            _session.update {
+                it.copy(
+                    activeVideoCategory = VideoCategory.KIDS,
+                    activeHubSection = HubSection.HOME,
+                    isBrowserOpen = false,
+                    isSettingsOpen = false,
+                    isBookmarksDrawerOpen = false,
+                    isAddQuicklinkOpen = false
+                )
+            }
             viewModelScope.launch {
-                repository.setKidsModeEnabled(true)
+                runCatching { repository.setKidsModeEnabled(true) }
                 loadVideos(VideoCategory.KIDS)
-                _session.update {
-                    it.copy(
-                        activeVideoCategory = VideoCategory.KIDS,
-                        activeHubSection = HubSection.HOME,
-                        isBrowserOpen = false,
-                        isSettingsOpen = false,
-                        isBookmarksDrawerOpen = false,
-                        isAddQuicklinkOpen = false
-                    )
-                }
                 showToast("Kids Safe Mode Enabled")
             }
         }
@@ -958,34 +958,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         when (mode) {
             PinPromptMode.SET_KIDS_PIN -> {
                 repository.setKidsPin(pin)
+                _session.update {
+                    it.copy(
+                        hasKidsPin = true,
+                        pinPromptMode = null,
+                        pinError = null,
+                        activeVideoCategory = VideoCategory.KIDS,
+                        activeHubSection = HubSection.HOME,
+                        isBrowserOpen = false
+                    )
+                }
                 viewModelScope.launch {
-                    repository.setKidsModeEnabled(true)
+                    runCatching { repository.setKidsModeEnabled(true) }
                     loadVideos(VideoCategory.KIDS)
-                    _session.update {
-                        it.copy(
-                            hasKidsPin = true,
-                            pinPromptMode = null,
-                            pinError = null,
-                            activeVideoCategory = VideoCategory.KIDS,
-                            activeHubSection = HubSection.HOME,
-                            isBrowserOpen = false
-                        )
-                    }
                     showToast("Kids PIN saved • Kids Mode active")
                 }
             }
             PinPromptMode.UNLOCK_KIDS_MODE -> {
                 if (repository.verifyKidsPin(pin)) {
+                    _session.update {
+                        it.copy(
+                            pinPromptMode = null,
+                            pinError = null,
+                            activeVideoCategory = VideoCategory.TRENDING
+                        )
+                    }
                     viewModelScope.launch {
-                        repository.setKidsModeEnabled(false)
+                        runCatching { repository.setKidsModeEnabled(false) }
                         loadVideos(VideoCategory.TRENDING)
-                        _session.update {
-                            it.copy(
-                                pinPromptMode = null,
-                                pinError = null,
-                                activeVideoCategory = VideoCategory.TRENDING
-                            )
-                        }
                         showToast("Kids Safe Mode Unlocked")
                     }
                 } else {
@@ -1128,9 +1128,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val cleanTitle = title.trim().ifEmpty {
             SmartOmniboxResolver.extractHost(resolved).ifEmpty { resolved }
         }
+        _session.update { it.copy(isAddQuicklinkOpen = false) }
         viewModelScope.launch {
-            repository.addQuicklink(cleanTitle, resolved, isKidSafe = KidsAllowlist.isUrlAllowed(resolved))
-            _session.update { it.copy(isAddQuicklinkOpen = false) }
+            runCatching {
+                repository.addQuicklink(cleanTitle, resolved, isKidSafe = KidsAllowlist.isUrlAllowed(resolved))
+            }
             showToast("Pinned $cleanTitle")
         }
     }
@@ -1227,9 +1229,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // Preferences
     fun setSearchEngine(engine: SearchEngine) {
+        _session.update { it.copy(isSearchEnginePickerOpen = false) }
         viewModelScope.launch {
-            repository.setSearchEngine(engine)
-            _session.update { it.copy(isSearchEnginePickerOpen = false) }
+            runCatching { repository.setSearchEngine(engine) }
             showToast("Search Engine: ${engine.displayName}")
         }
     }

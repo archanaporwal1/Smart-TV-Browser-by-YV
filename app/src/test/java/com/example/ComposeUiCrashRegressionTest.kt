@@ -79,23 +79,33 @@ class ComposeUiCrashRegressionTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("search_engine_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("engine_option_BING").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("search_engine_dialog").fetchSemanticsNodes().isEmpty()
+        }
 
         // VPN Dialog open & close with X
         composeRule.onNodeWithTag("rail_vpn").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("vpn_dialog").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("vpn_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("vpn_close_button").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("vpn_dialog").fetchSemanticsNodes().isEmpty()
+        }
 
         // Settings Dialog -> toggle AdBlocker -> close with X
         composeRule.onNodeWithTag("rail_settings").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("settings_dialog").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("settings_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_adblocker_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_close_button").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("settings_dialog").fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test
