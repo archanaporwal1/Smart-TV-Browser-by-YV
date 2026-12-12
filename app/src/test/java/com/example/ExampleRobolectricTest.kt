@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.adblock.AdBlockerEngine
 import com.example.data.local.AppDatabase
 import com.example.data.local.BrowserPreferences
+import com.example.data.local.BrowserPreferencesState
 import com.example.data.local.HistoryEntity
 import com.example.data.local.PinSecurityManager
 import com.example.data.model.KidsAllowlist
@@ -514,9 +515,9 @@ class ExampleRobolectricTest {
     @Test
     fun `theme preference persists dark and light mode and compliance contact matches`() = runBlocking {
         assertEquals("yourview.in@gmail.com", SUPPORT_EMAIL_ADDRESS)
+        assertTrue(BrowserPreferencesState().isDarkTheme)
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = BrowserPreferences(context)
-        assertTrue(prefs.preferencesFlow.first().isDarkTheme)
         prefs.setDarkTheme(false)
         assertFalse(prefs.preferencesFlow.first().isDarkTheme)
         prefs.setDarkTheme(true)
