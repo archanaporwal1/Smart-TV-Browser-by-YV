@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.Icon as AndroidIcon
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -93,15 +94,19 @@ import com.example.ui.media.ExoPlayerTheaterScreen
 import com.example.ui.media.NativePdfViewerScreen
 import com.example.ui.overlays.AddQuicklinkDialog
 import com.example.ui.overlays.BookmarksAndHistoryDrawer
+import com.example.ui.overlays.ComplianceInfoDialog
+import com.example.ui.overlays.ComplianceTab
 import com.example.ui.overlays.LinkContextDialog
 import com.example.ui.overlays.PageInfoDialog
 import com.example.ui.overlays.PinEntryDialog
+import com.example.ui.overlays.SUPPORT_EMAIL_ADDRESS
 import com.example.ui.overlays.SearchEnginePickerDialog
 import com.example.ui.overlays.SettingsDialog
 import com.example.ui.overlays.TabSwitcherDialog
 import com.example.ui.overlays.VpnControlDialog
 import com.example.ui.overlays.WebLoadErrorOverlay
 import com.example.ui.overlays.WebSafetyAlertScreen
+import com.example.ui.overlays.WelcomeSplashScreen
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.GoldAccent
@@ -158,10 +163,20 @@ class MainActivity : ComponentActivity() {
         handleDeepLinkIntent(intent)
 
         setContent {
-            SmartTvBrowserTheme {
-                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-                val isPipSupported = remember { isPictureInPictureSupported() }
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val isDarkTheme = uiState.preferences.isDarkTheme
+            val isPipSupported = remember { isPictureInPictureSupported() }
 
+            LaunchedEffect(isDarkTheme) {
+                runCatching {
+                    WindowInsetsControllerCompat(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !isDarkTheme
+                        isAppearanceLightNavigationBars = !isDarkTheme
+                    }
+                }
+            }
+
+            SmartTvBrowserTheme(darkTheme = isDarkTheme) {
                 LaunchedEffect(
                     uiState.isBrowserOpen,
                     uiState.isFullscreenVideo,
@@ -470,6 +485,28 @@ private fun SmartTvBrowserApp(
         }
     }
 
+    fun copySupportEmail() {
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("Support Email", SUPPORT_EMAIL_ADDRESS))
+            viewModel.showToast("Copied $SUPPORT_EMAIL_ADDRESS")
+        }.onFailure {
+            viewModel.showToast("Support: $SUPPORT_EMAIL_ADDRESS")
+        }
+    }
+
+    fun openSupportEmailClient() {
+        val mailIntent = Intent(Intent.ACTION_SENDTO).apply {
+            data = Uri.parse("mailto:$SUPPORT_EMAIL_ADDRESS")
+            putExtra(Intent.EXTRA_SUBJECT, "Smart TV Browser by YV (v${BuildConfig.VERSION_NAME}) Support")
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(mailIntent, "Contact YV Support"))
+        }.onFailure {
+            copySupportEmail()
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {
@@ -517,10 +554,12 @@ private fun SmartTvBrowserApp(
         }
     }
 
-    val hasModalOpen = uiState.isTabSwitcherOpen ||
+    val hasModalOpen = uiState.isWelcomeVisible ||
+        uiState.isTabSwitcherOpen ||
         uiState.isSearchEnginePickerOpen ||
         uiState.isVpnDialogOpen ||
         uiState.isSettingsOpen ||
+        uiState.activeComplianceTab != null ||
         uiState.isBookmarksDrawerOpen ||
         uiState.isAddQuicklinkOpen ||
         uiState.isPageInfoOpen ||
@@ -672,6 +711,8 @@ private fun SmartTvBrowserApp(
                     onToggleKidsMode = { viewModel.requestToggleKidsMode() },
                     onToggleIncognito = { viewModel.requestToggleIncognito() },
                     onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                    onToggleTheme = { viewModel.toggleDarkTheme() },
+                    onOpenHelp = { viewModel.openComplianceDialog(ComplianceTab.HELP) },
                     onOpenSettings = { viewModel.setSettingsOpen(true) },
                     onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true, 0) },
                     onOpenHistory = { viewModel.setBookmarksDrawerOpen(true, 1) },
@@ -711,6 +752,8 @@ private fun SmartTvBrowserApp(
                         onToggleKidsMode = { viewModel.requestToggleKidsMode() },
                         onToggleIncognito = { viewModel.requestToggleIncognito() },
                         onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                        onToggleTheme = { viewModel.toggleDarkTheme() },
+                        onOpenHelp = { viewModel.openComplianceDialog(ComplianceTab.HELP) },
                         onOpenSettings = { viewModel.setSettingsOpen(true) }
                     )
                 } else {
@@ -723,6 +766,8 @@ private fun SmartTvBrowserApp(
                         onToggleKidsMode = { viewModel.requestToggleKidsMode() },
                         onToggleIncognito = { viewModel.requestToggleIncognito() },
                         onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                        onToggleTheme = { viewModel.toggleDarkTheme() },
+                        onOpenHelp = { viewModel.openComplianceDialog(ComplianceTab.HELP) },
                         onOpenSettings = { viewModel.setSettingsOpen(true) }
                     )
                 }
@@ -739,6 +784,8 @@ private fun SmartTvBrowserApp(
                     onToggleKidsMode = { viewModel.requestToggleKidsMode() },
                     onToggleIncognito = { viewModel.requestToggleIncognito() },
                     onOpenVpn = { viewModel.setVpnDialogOpen(true) },
+                    onToggleTheme = { viewModel.toggleDarkTheme() },
+                    onOpenHelp = { viewModel.openComplianceDialog(ComplianceTab.HELP) },
                     onOpenSettings = { viewModel.setSettingsOpen(true) },
                     onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true, 0) },
                     onOpenHistory = { viewModel.setBookmarksDrawerOpen(true, 1) },
@@ -813,11 +860,23 @@ private fun SmartTvBrowserApp(
                     onSelectUserAgent = { viewModel.setUserAgentMode(it) },
                     onToggleAdBlocker = { viewModel.setAdBlockerEnabled(it) },
                     onToggleSecureMode = { viewModel.setSecureModeEnabled(it) },
+                    onToggleDarkTheme = { viewModel.setDarkTheme(it) },
+                    onOpenCompliance = { tab -> viewModel.openComplianceDialog(tab) },
                     onOpenSetIncognitoPin = { viewModel.openSetIncognitoPin() },
                     onClearIncognitoPin = { viewModel.clearIncognitoPin() },
                     onClearHistory = { viewModel.clearHistory() },
                     onClearCacheAndCookies = { viewModel.clearWebViewCacheAndCookies() },
                     onDismiss = { viewModel.setSettingsOpen(false) }
+                )
+            }
+
+            uiState.activeComplianceTab?.let { tab ->
+                ComplianceInfoDialog(
+                    activeTab = tab,
+                    onSelectTab = { viewModel.openComplianceDialog(it) },
+                    onEmailSupport = { openSupportEmailClient() },
+                    onCopySupportEmail = { copySupportEmail() },
+                    onDismiss = { viewModel.closeComplianceDialog() }
                 )
             }
 
@@ -978,6 +1037,17 @@ private fun SmartTvBrowserApp(
                     )
                 }
             }
+        }
+
+        AnimatedVisibility(
+            visible = uiState.isWelcomeVisible && !uiState.isInPictureInPictureMode,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            WelcomeSplashScreen(
+                isAppReady = uiState.isInitialReady,
+                onContinue = { viewModel.dismissWelcomeScreen() }
+            )
         }
     }
 }

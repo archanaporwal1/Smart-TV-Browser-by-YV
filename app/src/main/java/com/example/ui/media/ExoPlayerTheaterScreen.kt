@@ -68,12 +68,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.data.model.VideoFeedItem
 import com.example.ui.components.TvClickButton
 import com.example.ui.components.TvClickIconButton
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
+import com.example.ui.theme.DarkBrowserPalette
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.LocalBrowserPalette
 import com.example.ui.theme.MutedSlate
 import com.example.ui.theme.TheaterSurface
 import com.example.ui.theme.TheaterSurfaceElevated
@@ -92,6 +95,7 @@ fun ExoPlayerTheaterScreen(
     pipPlayPauseSignal: Int = 0,
     onClose: () -> Unit
 ) {
+    CompositionLocalProvider(LocalBrowserPalette provides DarkBrowserPalette) {
     BackHandler(enabled = !isInPictureInPictureMode) { onClose() }
 
     val context = LocalContext.current
@@ -506,6 +510,7 @@ fun ExoPlayerTheaterScreen(
                 }
             }
         }
+    }
     }
 }
 

@@ -21,6 +21,8 @@ import com.example.data.repository.ContentFeedRepository
 import com.example.ui.BrowserViewModel
 import com.example.ui.PinPromptMode
 import com.example.ui.browser.TabWebCommand
+import com.example.ui.overlays.ComplianceTab
+import com.example.ui.overlays.SUPPORT_EMAIL_ADDRESS
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -38,7 +40,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class ExampleRobolectricTest {
 
     @Test
@@ -507,5 +509,32 @@ class ExampleRobolectricTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java)
         controller.create().start().resume()
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun `theme preference persists dark and light mode and compliance contact matches`() = runBlocking {
+        assertEquals("yourview.in@gmail.com", SUPPORT_EMAIL_ADDRESS)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = BrowserPreferences(context)
+        assertTrue(prefs.preferencesFlow.first().isDarkTheme)
+        prefs.setDarkTheme(false)
+        assertFalse(prefs.preferencesFlow.first().isDarkTheme)
+        prefs.setDarkTheme(true)
+        assertTrue(prefs.preferencesFlow.first().isDarkTheme)
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = BrowserViewModel(app)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.uiState.value.isWelcomeVisible)
+        vm.dismissWelcomeScreen()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.uiState.value.isWelcomeVisible)
+
+        vm.openComplianceDialog(ComplianceTab.PRIVACY)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(ComplianceTab.PRIVACY, vm.uiState.value.activeComplianceTab)
+        vm.closeComplianceDialog()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(vm.uiState.value.activeComplianceTab)
     }
 }

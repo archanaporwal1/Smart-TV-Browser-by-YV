@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,10 +33,15 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -54,6 +61,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -673,6 +681,7 @@ fun VpnControlDialog(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsDialog(
     preferences: BrowserPreferencesState,
@@ -680,6 +689,8 @@ fun SettingsDialog(
     onSelectUserAgent: (UserAgentMode) -> Unit,
     onToggleAdBlocker: (Boolean) -> Unit,
     onToggleSecureMode: (Boolean) -> Unit,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onOpenCompliance: (ComplianceTab) -> Unit,
     onOpenSetIncognitoPin: () -> Unit,
     onClearIncognitoPin: () -> Unit,
     onClearHistory: () -> Unit,
@@ -783,6 +794,21 @@ fun SettingsDialog(
                     modifier = Modifier.testTag("settings_secure_mode_toggle")
                 )
 
+                SettingToggleRow(
+                    title = "App Theme (Dark / Light)",
+                    subtitle = if (preferences.isDarkTheme) {
+                        "Dark Theater mode active — tap to switch to Light mode"
+                    } else {
+                        "Light mode active — tap to switch to Dark Theater mode"
+                    },
+                    enabled = preferences.isDarkTheme,
+                    onClick = { onToggleDarkTheme(!preferences.isDarkTheme) },
+                    icon = if (preferences.isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
+                    statusLabel = if (preferences.isDarkTheme) "DARK" else "LIGHT",
+                    accentColor = GoldAccent,
+                    modifier = Modifier.testTag("settings_theme_toggle")
+                )
+
                 if (compactDialog) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         TvClickButton(
@@ -868,6 +894,79 @@ fun SettingsDialog(
                         }
                     }
                 }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(TheaterSurfaceElevated, RoundedCornerShape(14.dp))
+                        .border(1.dp, SubtleBorder, RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Help, Privacy & Terms",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CrispWhite
+                        )
+                        Text(
+                            text = SUPPORT_EMAIL_ADDRESS,
+                            fontSize = 12.sp,
+                            color = GoldAccent,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TvClickButton(
+                            onClick = { onOpenCompliance(ComplianceTab.HELP) },
+                            containerColor = TheaterSurface,
+                            contentColor = ElectricCyan,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_help_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(" Help & Support", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        TvClickButton(
+                            onClick = { onOpenCompliance(ComplianceTab.PRIVACY) },
+                            containerColor = TheaterSurface,
+                            contentColor = EmeraldShield,
+                            focusedContainerColor = EmeraldShield,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_privacy_button")
+                        ) {
+                            Icon(Icons.Default.PrivacyTip, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(" Privacy Policy", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        TvClickButton(
+                            onClick = { onOpenCompliance(ComplianceTab.TERMS) },
+                            containerColor = TheaterSurface,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("settings_terms_button")
+                        ) {
+                            Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(" Terms of Service", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }
@@ -879,8 +978,13 @@ private fun SettingToggleRow(
     subtitle: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Default.Shield,
+    statusLabel: String? = null,
+    accentColor: Color = Color.Unspecified
 ) {
+    val resolvedAccent = if (accentColor == Color.Unspecified) EmeraldShield else accentColor
+    val effectiveAccent = if (enabled) resolvedAccent else MutedSlate
     TvClickSurface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
@@ -888,7 +992,7 @@ private fun SettingToggleRow(
         contentColor = CrispWhite,
         focusedContainerColor = ElectricCyan,
         focusedContentColor = TheaterVoid,
-        borderColor = if (enabled) EmeraldShield else SubtleBorder,
+        borderColor = if (enabled || statusLabel != null) resolvedAccent.copy(alpha = 0.72f) else SubtleBorder,
         focusedBorderColor = CrispWhite,
         modifier = modifier.fillMaxWidth()
     ) {
@@ -912,16 +1016,16 @@ private fun SettingToggleRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Shield,
+                    imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) EmeraldShield else MutedSlate,
+                    tint = if (statusLabel != null) resolvedAccent else effectiveAccent,
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = if (enabled) "ON" else "OFF",
+                    text = statusLabel ?: if (enabled) "ON" else "OFF",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (enabled) EmeraldShield else MutedSlate
+                    color = if (statusLabel != null) resolvedAccent else effectiveAccent
                 )
             }
         }

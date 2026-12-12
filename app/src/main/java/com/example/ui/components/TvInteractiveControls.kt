@@ -61,10 +61,8 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.LocalContentColor as TvLocalContentColor
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
+import com.example.ui.theme.LocalBrowserPalette
 import com.example.ui.theme.MutedSlate
-import com.example.ui.theme.SubtleBorder
-import com.example.ui.theme.TheaterSurface
-import com.example.ui.theme.TheaterSurfaceElevated
 import com.example.ui.theme.TheaterVoid
 
 enum class RevealPlacement {
@@ -84,21 +82,30 @@ fun TvClickSurface(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = RoundedCornerShape(12.dp),
-    containerColor: Color = TheaterSurfaceElevated,
-    contentColor: Color = CrispWhite,
-    focusedContainerColor: Color = ElectricCyan,
-    focusedContentColor: Color = TheaterVoid,
-    borderColor: Color = SubtleBorder,
-    focusedBorderColor: Color = CrispWhite,
+    containerColor: Color = Color.Unspecified,
+    contentColor: Color = Color.Unspecified,
+    focusedContainerColor: Color = Color.Unspecified,
+    focusedContentColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
+    focusedBorderColor: Color = Color.Unspecified,
     borderWidth: Dp = 1.dp,
     focusedBorderWidth: Dp = 2.5.dp,
     focusScale: Float = 1.03f,
     revealLabel: String? = null,
     revealPlacement: RevealPlacement = RevealPlacement.Below,
     revealActive: Boolean = false,
-    revealActiveColor: Color = ElectricCyan,
+    revealActiveColor: Color = Color.Unspecified,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val palette = LocalBrowserPalette.current
+    val resolvedContainer = if (containerColor == Color.Unspecified) palette.surfaceElevated else containerColor
+    val resolvedContent = if (contentColor == Color.Unspecified) palette.crispWhite else contentColor
+    val resolvedFocusedContainer = if (focusedContainerColor == Color.Unspecified) palette.electricCyan else focusedContainerColor
+    val resolvedFocusedContent = if (focusedContentColor == Color.Unspecified) palette.void else focusedContentColor
+    val resolvedBorder = if (borderColor == Color.Unspecified) palette.subtleBorder else borderColor
+    val resolvedFocusedBorder = if (focusedBorderColor == Color.Unspecified) palette.crispWhite else focusedBorderColor
+    val resolvedRevealActiveColor = if (revealActiveColor == Color.Unspecified) palette.electricCyan else revealActiveColor
+
     val interactionSource = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val hovered by interactionSource.collectIsHoveredAsState()
@@ -108,16 +115,16 @@ fun TvClickSurface(
 
     val scale by animateFloatAsState(if (highlighted) focusScale else 1f, label = "tvSurfaceScale")
     val bg = when {
-        focused && enabled -> focusedContainerColor
-        hovered && enabled -> focusedContainerColor.copy(alpha = 0.88f)
-        else -> containerColor
+        focused && enabled -> resolvedFocusedContainer
+        hovered && enabled -> resolvedFocusedContainer.copy(alpha = 0.88f)
+        else -> resolvedContainer
     }
     val fg = when {
         !enabled -> MutedSlate.copy(alpha = 0.45f)
-        highlighted -> focusedContentColor
-        else -> contentColor
+        highlighted -> resolvedFocusedContent
+        else -> resolvedContent
     }
-    val strokeColor = if (highlighted) focusedBorderColor else borderColor
+    val strokeColor = if (highlighted) resolvedFocusedBorder else resolvedBorder
     val strokeWidth = if (highlighted) focusedBorderWidth else borderWidth
 
     val density = LocalDensity.current
@@ -181,7 +188,7 @@ fun TvClickSurface(
                             .background(TheaterVoid.copy(alpha = 0.96f), RoundedCornerShape(10.dp))
                             .border(
                                 width = 1.5.dp,
-                                color = if (revealActive) revealActiveColor else ElectricCyan,
+                                color = if (revealActive) resolvedRevealActiveColor else ElectricCyan,
                                 shape = RoundedCornerShape(10.dp)
                             )
                             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -193,7 +200,7 @@ fun TvClickSurface(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(revealActiveColor)
+                                    .background(resolvedRevealActiveColor)
                             )
                         }
                         Text(
@@ -221,35 +228,53 @@ fun TvRevealIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     active: Boolean = false,
-    activeColor: Color = ElectricCyan,
+    activeColor: Color = Color.Unspecified,
     shape: Shape = RoundedCornerShape(12.dp),
-    containerColor: Color = if (active) activeColor.copy(alpha = 0.16f) else TheaterSurfaceElevated,
-    contentColor: Color = if (active) activeColor else CrispWhite,
-    focusedContainerColor: Color = ElectricCyan,
-    focusedContentColor: Color = TheaterVoid,
-    borderColor: Color = if (active) activeColor.copy(alpha = 0.72f) else SubtleBorder,
-    focusedBorderColor: Color = CrispWhite,
+    containerColor: Color = Color.Unspecified,
+    contentColor: Color = Color.Unspecified,
+    focusedContainerColor: Color = Color.Unspecified,
+    focusedContentColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
+    focusedBorderColor: Color = Color.Unspecified,
     showActiveDot: Boolean = false,
     badgeText: String? = null,
     revealPlacement: RevealPlacement = RevealPlacement.Below,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val palette = LocalBrowserPalette.current
+    val resolvedActive = if (activeColor == Color.Unspecified) palette.electricCyan else activeColor
+    val resolvedContainer = if (containerColor == Color.Unspecified) {
+        if (active) resolvedActive.copy(alpha = 0.16f) else palette.surfaceElevated
+    } else {
+        containerColor
+    }
+    val resolvedContent = if (contentColor == Color.Unspecified) {
+        if (active) resolvedActive else palette.crispWhite
+    } else {
+        contentColor
+    }
+    val resolvedBorder = if (borderColor == Color.Unspecified) {
+        if (active) resolvedActive.copy(alpha = 0.72f) else palette.subtleBorder
+    } else {
+        borderColor
+    }
+
     TvClickSurface(
         onClick = onClick,
         enabled = enabled,
         shape = shape,
-        containerColor = containerColor,
-        contentColor = contentColor,
+        containerColor = resolvedContainer,
+        contentColor = resolvedContent,
         focusedContainerColor = focusedContainerColor,
         focusedContentColor = focusedContentColor,
-        borderColor = borderColor,
+        borderColor = resolvedBorder,
         focusedBorderColor = focusedBorderColor,
-        borderWidth = if (borderColor == Color.Transparent) 0.dp else 1.dp,
+        borderWidth = if (resolvedBorder == Color.Transparent) 0.dp else 1.dp,
         focusScale = 1.05f,
         revealLabel = label,
         revealPlacement = revealPlacement,
         revealActive = active,
-        revealActiveColor = activeColor,
+        revealActiveColor = resolvedActive,
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .semantics { contentDescription = label }
@@ -268,7 +293,7 @@ fun TvRevealIconButton(
                     .align(Alignment.TopEnd)
                     .offset(x = (-3).dp, y = 3.dp)
                     .background(
-                        color = activeColor,
+                        color = resolvedActive,
                         shape = RoundedCornerShape(6.dp)
                     )
                     .padding(horizontal = 4.dp, vertical = 1.dp),
@@ -289,7 +314,7 @@ fun TvRevealIconButton(
                     .padding(5.dp)
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(activeColor)
+                    .background(resolvedActive)
             )
         }
     }
@@ -357,12 +382,12 @@ fun TvClickButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     shape: Shape = RoundedCornerShape(12.dp),
-    containerColor: Color = TheaterSurfaceElevated,
-    contentColor: Color = CrispWhite,
-    focusedContainerColor: Color = ElectricCyan,
-    focusedContentColor: Color = TheaterVoid,
-    borderColor: Color = SubtleBorder,
-    focusedBorderColor: Color = CrispWhite,
+    containerColor: Color = Color.Unspecified,
+    contentColor: Color = Color.Unspecified,
+    focusedContainerColor: Color = Color.Unspecified,
+    focusedContentColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
+    focusedBorderColor: Color = Color.Unspecified,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
     content: @Composable RowScope.() -> Unit
 ) {
@@ -394,12 +419,12 @@ fun TvClickIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    containerColor: Color = TheaterSurfaceElevated,
-    contentColor: Color = CrispWhite,
-    focusedContainerColor: Color = ElectricCyan,
-    focusedContentColor: Color = TheaterVoid,
+    containerColor: Color = Color.Unspecified,
+    contentColor: Color = Color.Unspecified,
+    focusedContainerColor: Color = Color.Unspecified,
+    focusedContentColor: Color = Color.Unspecified,
     borderColor: Color = Color.Transparent,
-    focusedBorderColor: Color = CrispWhite,
+    focusedBorderColor: Color = Color.Unspecified,
     revealLabel: String? = null,
     revealPlacement: RevealPlacement = RevealPlacement.Below,
     content: @Composable BoxScope.() -> Unit
@@ -432,21 +457,22 @@ fun TvClickIconButton(
 fun TvClickCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = TheaterSurface,
-    focusedContainerColor: Color = TheaterSurfaceElevated,
-    borderColor: Color = SubtleBorder,
-    focusedBorderColor: Color = ElectricCyan,
+    containerColor: Color = Color.Unspecified,
+    focusedContainerColor: Color = Color.Unspecified,
+    borderColor: Color = Color.Unspecified,
+    focusedBorderColor: Color = Color.Unspecified,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val palette = LocalBrowserPalette.current
     TvClickSurface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        containerColor = containerColor,
-        contentColor = CrispWhite,
-        focusedContainerColor = focusedContainerColor,
-        focusedContentColor = CrispWhite,
-        borderColor = borderColor,
-        focusedBorderColor = focusedBorderColor,
+        containerColor = if (containerColor == Color.Unspecified) palette.surface else containerColor,
+        contentColor = palette.crispWhite,
+        focusedContainerColor = if (focusedContainerColor == Color.Unspecified) palette.surfaceElevated else focusedContainerColor,
+        focusedContentColor = palette.crispWhite,
+        borderColor = if (borderColor == Color.Unspecified) palette.subtleBorder else borderColor,
+        focusedBorderColor = if (focusedBorderColor == Color.Unspecified) palette.electricCyan else focusedBorderColor,
         borderWidth = 1.5.dp,
         focusedBorderWidth = 3.dp,
         focusScale = 1.04f,

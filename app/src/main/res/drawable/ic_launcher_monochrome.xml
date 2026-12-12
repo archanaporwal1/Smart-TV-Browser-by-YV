@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- TV Screen Frame -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,36 L78,36 C80.2,36 82,37.8 82,40 L82,66 C82,68.2 80.2,70 78,70 L30,70 C27.8,70 26,68.2 26,66 L26,40 C26,37.8 27.8,36 30,36 Z M31,41 L31,65 L77,65 L77,41 Z" />
+    <!-- TV Stand -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,74 L66,74 L70,78 L38,78 Z" />
+    <!-- Browser Arc Top -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M42,33 A14,14 0 0,1 66,33 L62,33 A10,10 0 0,0 46,33 Z" />
+    <!-- YV Monogram Watermark -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M39,45 L44,45 L49,53 L54,45 L59,45 L51.5,56.5 L51.5,62 L46.5,62 L46.5,56.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M56,45 L61,45 L64,56 L67,45 L72,45 L66.5,62 L61.5,62 Z" />
+</vector>

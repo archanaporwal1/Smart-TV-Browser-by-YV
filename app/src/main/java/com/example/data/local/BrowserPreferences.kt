@@ -28,6 +28,7 @@ data class BrowserPreferencesState(
     val adBlockerEnabled: Boolean = true,
     val secureModeEnabled: Boolean = true,
     val kidsModeEnabled: Boolean = false,
+    val isDarkTheme: Boolean = true,
     val newsLanguage: NewsLanguage = NewsLanguage.ENGLISH,
     val vpnRegion: VpnRegion = VpnRegion.INDIA_MUMBAI,
     val hasSeededQuicklinks: Boolean = false
@@ -41,6 +42,7 @@ class BrowserPreferences(private val context: Context) {
         val AD_BLOCKER_ENABLED = booleanPreferencesKey("ad_blocker_enabled")
         val SECURE_MODE_ENABLED = booleanPreferencesKey("secure_mode_enabled")
         val KIDS_MODE_ENABLED = booleanPreferencesKey("kids_mode_enabled")
+        val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
         val NEWS_LANGUAGE = stringPreferencesKey("news_language")
         val VPN_REGION = stringPreferencesKey("vpn_region")
         val HAS_SEEDED_QUICKLINKS = booleanPreferencesKey("has_seeded_quicklinks")
@@ -55,6 +57,7 @@ class BrowserPreferences(private val context: Context) {
                 adBlockerEnabled = p[Keys.AD_BLOCKER_ENABLED] ?: true,
                 secureModeEnabled = p[Keys.SECURE_MODE_ENABLED] ?: true,
                 kidsModeEnabled = p[Keys.KIDS_MODE_ENABLED] ?: false,
+                isDarkTheme = p[Keys.IS_DARK_THEME] ?: true,
                 newsLanguage = NewsLanguage.fromId(p[Keys.NEWS_LANGUAGE]),
                 vpnRegion = VpnRegion.fromId(p[Keys.VPN_REGION]),
                 hasSeededQuicklinks = p[Keys.HAS_SEEDED_QUICKLINKS] ?: false
@@ -79,6 +82,10 @@ class BrowserPreferences(private val context: Context) {
 
     suspend fun setKidsModeEnabled(enabled: Boolean) {
         context.browserPrefsDataStore.edit { it[Keys.KIDS_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setDarkTheme(isDark: Boolean) {
+        context.browserPrefsDataStore.edit { it[Keys.IS_DARK_THEME] = isDark }
     }
 
     suspend fun setNewsLanguage(language: NewsLanguage) {

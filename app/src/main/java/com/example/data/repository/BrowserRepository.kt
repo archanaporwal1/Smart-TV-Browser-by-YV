@@ -150,6 +150,7 @@ class BrowserRepository(
     suspend fun setAdBlockerEnabled(enabled: Boolean) = preferences.setAdBlockerEnabled(enabled)
     suspend fun setSecureModeEnabled(enabled: Boolean) = preferences.setSecureModeEnabled(enabled)
     suspend fun setKidsModeEnabled(enabled: Boolean) = preferences.setKidsModeEnabled(enabled)
+    suspend fun setDarkTheme(isDark: Boolean) = preferences.setDarkTheme(isDark)
     suspend fun setNewsLanguage(language: NewsLanguage) = preferences.setNewsLanguage(language)
     suspend fun setVpnRegion(region: VpnRegion) = preferences.setVpnRegion(region)
 

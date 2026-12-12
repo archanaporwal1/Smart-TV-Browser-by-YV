@@ -20,12 +20,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
@@ -72,6 +75,8 @@ fun TvNavigationRail(
     onToggleKidsMode: () -> Unit,
     onToggleIncognito: () -> Unit,
     onOpenVpn: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenHelp: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -87,6 +92,8 @@ fun TvNavigationRail(
         onToggleKidsMode = onToggleKidsMode,
         onToggleIncognito = onToggleIncognito,
         onOpenVpn = onOpenVpn,
+        onToggleTheme = onToggleTheme,
+        onOpenHelp = onOpenHelp,
         onOpenSettings = onOpenSettings,
         modifier = modifier
     )
@@ -105,6 +112,8 @@ fun TvCompactNavigationRail(
     onToggleKidsMode: () -> Unit,
     onToggleIncognito: () -> Unit,
     onOpenVpn: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenHelp: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -120,6 +129,8 @@ fun TvCompactNavigationRail(
         onToggleKidsMode = onToggleKidsMode,
         onToggleIncognito = onToggleIncognito,
         onOpenVpn = onOpenVpn,
+        onToggleTheme = onToggleTheme,
+        onOpenHelp = onOpenHelp,
         onOpenSettings = onOpenSettings,
         modifier = modifier
     )
@@ -138,6 +149,8 @@ private fun RailColumnContent(
     onToggleKidsMode: () -> Unit,
     onToggleIncognito: () -> Unit,
     onOpenVpn: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenHelp: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -347,6 +360,40 @@ private fun RailColumnContent(
                 .testTag("rail_vpn")
         ) {
             Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(iconSize - 2.dp))
+        }
+
+        TvRevealIconButton(
+            label = if (uiState.preferences.isDarkTheme) "Light Mode" else "Dark Mode",
+            onClick = onToggleTheme,
+            active = !uiState.preferences.isDarkTheme,
+            activeColor = GoldAccent,
+            containerColor = if (!uiState.preferences.isDarkTheme) GoldAccent.copy(alpha = 0.16f) else TheaterSurfaceElevated.copy(alpha = 0.72f),
+            contentColor = if (!uiState.preferences.isDarkTheme) GoldAccent else CrispWhite.copy(alpha = 0.85f),
+            revealPlacement = RevealPlacement.End,
+            modifier = Modifier
+                .size(buttonSize)
+                .testTag("rail_theme")
+        ) {
+            Icon(
+                imageVector = if (uiState.preferences.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                contentDescription = null,
+                modifier = Modifier.size(iconSize - 2.dp)
+            )
+        }
+
+        TvRevealIconButton(
+            label = "Help, Privacy & Terms",
+            onClick = onOpenHelp,
+            active = uiState.activeComplianceTab != null,
+            activeColor = ElectricCyan,
+            containerColor = if (uiState.activeComplianceTab != null) ElectricCyan.copy(alpha = 0.16f) else TheaterSurfaceElevated.copy(alpha = 0.72f),
+            contentColor = CrispWhite.copy(alpha = 0.85f),
+            revealPlacement = RevealPlacement.End,
+            modifier = Modifier
+                .size(buttonSize)
+                .testTag("rail_help")
+        ) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(iconSize - 2.dp))
         }
 
         TvRevealIconButton(

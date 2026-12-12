@@ -1314,7 +1314,8 @@ fun MultiTabWebViewStage(
                     }
                 }
                 val scale by animateFloatAsState(if (clicking) 0.82f else 1f, label = "cursorClick")
-
+                val cursorColor = ElectricCyan
+                val cursorOutline = TheaterVoid
                 Canvas(
                     modifier = Modifier
                         .offset { IntOffset(cursorX.roundToInt(), cursorY.roundToInt()) }
@@ -1322,7 +1323,7 @@ fun MultiTabWebViewStage(
                 ) {
                     if (clicking) {
                         drawCircle(
-                            color = ElectricCyan.copy(alpha = 0.45f),
+                            color = cursorColor.copy(alpha = 0.45f),
                             radius = 16.dp.toPx(),
                             center = Offset(2.dp.toPx(), 2.dp.toPx()),
                             style = Stroke(width = 2.5.dp.toPx())
@@ -1338,8 +1339,8 @@ fun MultiTabWebViewStage(
                         lineTo(19.dp.toPx() * scale, 15.5.dp.toPx() * scale)
                         close()
                     }
-                    drawPath(arrow, color = TheaterVoid, style = Stroke(width = 4.dp.toPx()))
-                    drawPath(arrow, color = ElectricCyan)
+                    drawPath(arrow, color = cursorOutline, style = Stroke(width = 4.dp.toPx()))
+                    drawPath(arrow, color = cursorColor)
                 }
 
                 Row(

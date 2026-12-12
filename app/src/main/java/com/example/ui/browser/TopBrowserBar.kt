@@ -568,15 +568,16 @@ private fun TopToolIcon(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     active: Boolean = false,
-    activeColor: Color = ElectricCyan,
+    activeColor: Color = Color.Unspecified,
     showActiveDot: Boolean = false,
     badgeText: String? = null
 ) {
+    val resolvedActive = if (activeColor == Color.Unspecified) ElectricCyan else activeColor
     TvRevealIconButton(
         label = label,
         onClick = onClick,
         active = active,
-        activeColor = activeColor,
+        activeColor = resolvedActive,
         shape = RoundedCornerShape(10.dp),
         showActiveDot = showActiveDot,
         badgeText = badgeText,
@@ -595,16 +596,17 @@ private fun TopIconBtn(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     active: Boolean = false,
-    activeColor: Color = ElectricCyan
+    activeColor: Color = Color.Unspecified
 ) {
+    val resolvedActive = if (activeColor == Color.Unspecified) ElectricCyan else activeColor
     TvClickIconButton(
         onClick = onClick,
         enabled = enabled,
-        containerColor = if (active) activeColor.copy(alpha = 0.22f) else TheaterSurfaceElevated,
-        contentColor = if (active) activeColor else CrispWhite,
+        containerColor = if (active) resolvedActive.copy(alpha = 0.22f) else TheaterSurfaceElevated,
+        contentColor = if (active) resolvedActive else CrispWhite,
         focusedContainerColor = ElectricCyan,
         focusedContentColor = TheaterVoid,
-        borderColor = if (active) activeColor.copy(alpha = 0.7f) else SubtleBorder,
+        borderColor = if (active) resolvedActive.copy(alpha = 0.7f) else SubtleBorder,
         revealLabel = label,
         revealPlacement = RevealPlacement.Below,
         modifier = modifier.size(48.dp)

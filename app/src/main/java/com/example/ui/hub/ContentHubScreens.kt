@@ -26,13 +26,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ChildCare
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -105,6 +108,8 @@ fun ContentHubStage(
     onToggleKidsMode: () -> Unit,
     onToggleIncognito: () -> Unit,
     onOpenVpn: () -> Unit,
+    onToggleTheme: () -> Unit,
+    onOpenHelp: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
@@ -250,6 +255,34 @@ fun ContentHubStage(
                     }
 
                     TvRevealIconButton(
+                        label = if (uiState.preferences.isDarkTheme) "Light Mode" else "Dark Mode",
+                        onClick = onToggleTheme,
+                        active = !uiState.preferences.isDarkTheme,
+                        activeColor = GoldAccent,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_theme_button")
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.preferences.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    TvRevealIconButton(
+                        label = "Help, Privacy & Terms",
+                        onClick = onOpenHelp,
+                        active = uiState.activeComplianceTab != null,
+                        activeColor = ElectricCyan,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("hub_help_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(20.dp))
+                    }
+
+                    TvRevealIconButton(
                         label = "Settings",
                         onClick = onOpenSettings,
                         active = false,
@@ -262,7 +295,7 @@ fun ContentHubStage(
                     }
                 }
             } else {
-                // Medium / Expanded / TV Header Row: Omnibox + Clean Icon-Only AdBlock & Tabs Buttons
+                // Medium / Expanded / TV Header Row: Omnibox + Clean Icon-Only Theme, AdBlock, Tabs & Help Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -278,6 +311,22 @@ fun ContentHubStage(
                         onOpenEnginePicker = onOpenEnginePicker,
                         modifier = Modifier.weight(1f)
                     )
+
+                    TvRevealIconButton(
+                        label = if (uiState.preferences.isDarkTheme) "Light Mode" else "Dark Mode",
+                        onClick = onToggleTheme,
+                        active = !uiState.preferences.isDarkTheme,
+                        activeColor = GoldAccent,
+                        modifier = Modifier
+                            .size(52.dp)
+                            .testTag("hub_theme_button")
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.preferences.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
 
                     TvRevealIconButton(
                         label = adBlockRevealLabel,
@@ -951,11 +1000,12 @@ private fun QuicklinksHubGrid(
         modifier = Modifier.fillMaxSize()
     ) {
         items(quicklinks, key = { it.id }) { link ->
-            val accent = remember(link.accentHex) {
+            val fallbackAccent = ElectricCyan
+            val accent = remember(link.accentHex, fallbackAccent) {
                 try {
                     Color(android.graphics.Color.parseColor(link.accentHex))
                 } catch (_: Exception) {
-                    ElectricCyan
+                    fallbackAccent
                 }
             }
             val host = remember(link.url) { SmartOmniboxResolver.extractHost(link.url).ifEmpty { link.url } }
@@ -1157,11 +1207,12 @@ private fun QuicklinkTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = remember(item.accentHex) {
+    val fallbackAccent = ElectricCyan
+    val accent = remember(item.accentHex, fallbackAccent) {
         try {
             Color(android.graphics.Color.parseColor(item.accentHex))
         } catch (_: Exception) {
-            ElectricCyan
+            fallbackAccent
         }
     }
     val host = remember(item.url) { SmartOmniboxResolver.extractHost(item.url).ifEmpty { item.url } }

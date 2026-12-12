@@ -36,6 +36,7 @@ import com.example.data.model.WebSafetyAlert
 import com.example.data.repository.BrowserRepository
 import com.example.data.repository.ContentFeedRepository
 import com.example.ui.browser.TabWebCommand
+import com.example.ui.overlays.ComplianceTab
 import com.example.vpn.BrowserVpnService
 import com.example.vpn.VpnStatus
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,9 @@ data class BrowserUiState(
     val bookmarksDrawerInitialTab: Int = 0,
     val isAddQuicklinkOpen: Boolean = false,
     val isPageInfoOpen: Boolean = false,
+    val activeComplianceTab: ComplianceTab? = null,
+    val isInitialReady: Boolean = false,
+    val isWelcomeVisible: Boolean = true,
     val isFindBarVisible: Boolean = false,
     val findQuery: String = "",
     val findCurrentMatch: Int = 0,
@@ -234,10 +238,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 repository.ensureDefaultQuicklinks()
                 val savedPrefs = repository.preferencesFlow.first()
                 val initialCategory = if (savedPrefs.kidsModeEnabled) VideoCategory.KIDS else VideoCategory.TRENDING
-                _session.update { it.copy(activeVideoCategory = initialCategory) }
+                _session.update { it.copy(activeVideoCategory = initialCategory, isInitialReady = true) }
                 loadVideos(initialCategory)
                 loadRegionalNews(savedPrefs.newsLanguage)
+            }.onFailure {
+                _session.update { it.copy(isInitialReady = true) }
             }
+        }
+        viewModelScope.launch {
+            _session.first { it.isInitialReady }
+            delay(1100)
+            _session.update { it.copy(isWelcomeVisible = false) }
         }
     }
 
@@ -311,6 +322,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         _session.update {
             it.copy(
+                isWelcomeVisible = false,
                 isBrowserOpen = true,
                 tabs = updatedTabs,
                 activeTabId = targetId,
@@ -1268,11 +1280,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun setSecureModeEnabled(enabled: Boolean) {
         viewModelScope.launch {
-            repository.setSecureModeEnabled(enabled)
+            runCatching { repository.setSecureModeEnabled(enabled) }
             if (uiState.value.isBrowserOpen) {
                 _webCommands.tryEmit(TabWebCommand.Reload(uiState.value.activeTab.id))
             }
         }
+    }
+
+    fun setDarkTheme(isDark: Boolean) {
+        viewModelScope.launch {
+            runCatching { repository.setDarkTheme(isDark) }
+            showToast(if (isDark) "Dark Theater Mode enabled" else "Light Mode enabled")
+        }
+    }
+
+    fun toggleDarkTheme() {
+        setDarkTheme(!uiState.value.preferences.isDarkTheme)
+    }
+
+    fun dismissWelcomeScreen() {
+        _session.update { it.copy(isWelcomeVisible = false) }
+    }
+
+    fun openComplianceDialog(tab: ComplianceTab) {
+        _session.update { it.copy(activeComplianceTab = tab) }
+    }
+
+    fun closeComplianceDialog() {
+        _session.update { it.copy(activeComplianceTab = null) }
     }
 
     fun selectVpnRegion(region: VpnRegion) {
