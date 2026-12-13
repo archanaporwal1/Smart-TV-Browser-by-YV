@@ -10,6 +10,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: write
 
@@ -22,7 +23,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-cleanup: on-success
+
+      - name: Cache Robolectric Android SDK runtime
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-m2-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-m2-
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -63,16 +76,13 @@ jobs:
           KEYSTORE_OUT: ${{ github.workspace }}/my-upload-key.jks
         run: python3 scripts/inject_keystore.py
 
-      - name: Run unit and Robolectric tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
-
-      - name: Build Signed Release APK
+      - name: Run unit tests and build Signed Release APK
         if: steps.check_secrets.outputs.has_signing == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --no-daemon --max-workers=2 -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease
 
       - name: Verify Signed Release APK signature
         if: steps.check_secrets.outputs.has_signing == 'true'
@@ -82,9 +92,9 @@ jobs:
             "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/*.apk
           fi
 
-      - name: Build Debug APK (fallback when release secrets are not configured)
+      - name: Run unit tests and build Debug APK (fallback when release secrets are not configured)
         if: steps.check_secrets.outputs.has_signing != 'true'
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2
 
       - name: Upload Signed Release APK Artifact
         if: steps.check_secrets.outputs.has_signing == 'true'

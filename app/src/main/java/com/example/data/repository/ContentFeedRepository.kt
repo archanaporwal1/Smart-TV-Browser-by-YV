@@ -17,11 +17,8 @@ import java.util.concurrent.TimeUnit
 
 class ContentFeedRepository {
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(12, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val client: OkHttpClient
+        get() = sharedClient
 
     suspend fun fetchRegionalNews(language: NewsLanguage): Result<List<NewsArticle>> =
         withContext(Dispatchers.IO) {
@@ -783,5 +780,14 @@ class ContentFeedRepository {
         const val YOURVIEW_NEWS_BASE = "https://news.yourview.in"
         private const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+        private val sharedClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(8, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+        }
     }
 }
