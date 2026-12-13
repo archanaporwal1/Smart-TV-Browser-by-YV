@@ -30,11 +30,14 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,6 +114,7 @@ fun ExoPlayerTheaterScreen(
     }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
     var autoHideJob by remember { mutableStateOf<Job?>(null) }
 
     val playerFocus = remember { FocusRequester() }
@@ -365,6 +369,20 @@ fun ExoPlayerTheaterScreen(
                             )
                         }
 
+                        val progressFraction = if (durationMs > 0L) {
+                            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                        LinearProgressIndicator(
+                            progress = { progressFraction },
+                            color = ElectricCyan,
+                            trackColor = TheaterSurfaceElevated,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                        )
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.Center,
@@ -386,7 +404,7 @@ fun ExoPlayerTheaterScreen(
                             Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s")
                         }
 
-                        Spacer(modifier = Modifier.width(24.dp))
+                        Spacer(modifier = Modifier.width(20.dp))
 
                         TvClickIconButton(
                             onClick = {
@@ -408,7 +426,7 @@ fun ExoPlayerTheaterScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(24.dp))
+                        Spacer(modifier = Modifier.width(20.dp))
 
                         TvClickIconButton(
                             onClick = {
@@ -422,6 +440,29 @@ fun ExoPlayerTheaterScreen(
                             modifier = Modifier.size(52.dp)
                         ) {
                             Icon(Icons.Default.Forward10, contentDescription = "Forward 10s")
+                        }
+
+                        Spacer(modifier = Modifier.width(20.dp))
+
+                        TvClickButton(
+                            onClick = {
+                                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                                val nextIdx = (speeds.indexOfFirst { kotlin.math.abs(it - playbackSpeed) < 0.05f } + 1) % speeds.size
+                                val nextSpeed = speeds[nextIdx]
+                                playbackSpeed = nextSpeed
+                                exoPlayer?.let { p -> runCatching { p.setPlaybackSpeed(nextSpeed) } }
+                                resetAutoHide()
+                            },
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = ElectricCyan,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("exoplayer_speed_button")
+                        ) {
+                            Icon(Icons.Default.Speed, contentDescription = "Playback speed", modifier = Modifier.size(18.dp))
+                            Text(" ${playbackSpeed}x", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         }
                         }
                     }

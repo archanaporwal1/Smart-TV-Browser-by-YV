@@ -37,7 +37,12 @@ import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material.icons.filled.Cookie
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
@@ -69,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.BrowserPreferencesState
+import com.example.data.model.AdBlockLevel
 import com.example.data.model.BrowserTab
 import com.example.data.model.SearchEngine
 import com.example.data.model.UserAgentMode
@@ -135,6 +141,8 @@ fun TabSwitcherDialog(
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
     onNewTab: (incognito: Boolean) -> Unit,
+    onDuplicateTab: (String) -> Unit = {},
+    onCloseOtherTabs: (String) -> Unit = {},
     onReopenClosedTab: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -299,21 +307,65 @@ fun TabSwitcherDialog(
                         }
                     }
                 }
-                if (narrowHeader && recentlyClosedCount > 0) {
-                    TvClickButton(
-                        onClick = onReopenClosedTab,
-                        containerColor = TheaterSurfaceElevated,
-                        contentColor = GoldAccent,
-                        focusedContainerColor = GoldAccent,
-                        focusedContentColor = TheaterVoid,
-                        borderColor = GoldAccent.copy(alpha = 0.55f),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("reopen_closed_tab_button")
+                if (narrowHeader && (recentlyClosedCount > 0 || tabs.size > 1)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(" Reopen Closed Tab ($recentlyClosedCount)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        if (recentlyClosedCount > 0) {
+                            TvClickButton(
+                                onClick = onReopenClosedTab,
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = GoldAccent,
+                                focusedContainerColor = GoldAccent,
+                                focusedContentColor = TheaterVoid,
+                                borderColor = GoldAccent.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("reopen_closed_tab_button")
+                            ) {
+                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Reopen ($recentlyClosedCount)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
+                        }
+                        if (tabs.size > 1) {
+                            TvClickButton(
+                                onClick = { onCloseOtherTabs(activeTabId) },
+                                containerColor = TheaterSurfaceElevated,
+                                contentColor = CoralDanger,
+                                focusedContainerColor = CoralDanger,
+                                focusedContentColor = TheaterVoid,
+                                borderColor = CoralDanger.copy(alpha = 0.55f),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("close_other_tabs_button")
+                            ) {
+                                Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(" Close Others", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                } else if (!narrowHeader && tabs.size > 1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TvClickButton(
+                            onClick = { onCloseOtherTabs(activeTabId) },
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CoralDanger,
+                            focusedContainerColor = CoralDanger,
+                            focusedContentColor = TheaterVoid,
+                            borderColor = CoralDanger.copy(alpha = 0.55f),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("close_other_tabs_button")
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(" Close Other Tabs", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
                     }
                 }
 
@@ -385,6 +437,20 @@ fun TabSwitcherDialog(
                                     }
                                 }
                             }
+                        }
+
+                        TvClickIconButton(
+                            onClick = { onDuplicateTab(tab.id) },
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = ElectricCyan,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            revealLabel = "Duplicate",
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("duplicate_tab_button_${tab.id}")
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Duplicate tab", modifier = Modifier.size(18.dp))
                         }
 
                         TvClickIconButton(
@@ -508,8 +574,10 @@ fun SearchEnginePickerDialog(
 fun VpnControlDialog(
     vpnStatus: VpnStatus,
     selectedRegion: VpnRegion,
+    dnsAdFilterEnabled: Boolean = true,
     onToggleVpn: () -> Unit,
     onSelectRegion: (VpnRegion) -> Unit,
+    onToggleDnsAdFilter: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -645,7 +713,62 @@ fun VpnControlDialog(
                     }
                 }
 
-                Text("Server Region (Local VpnService Scaffold)", fontSize = 14.sp, color = MutedSlate)
+                if (vpnStatus.isConnected) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(EmeraldShield.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                            .border(1.dp, EmeraldShield.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .padding(14.dp)
+                            .testTag("vpn_telemetry_card"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            VpnMetricCell(
+                                label = "DNS Encrypted",
+                                value = "${vpnStatus.queriesSecured}",
+                                accent = ElectricCyan,
+                                modifier = Modifier.weight(1f)
+                            )
+                            VpnMetricCell(
+                                label = "Trackers Blocked",
+                                value = "${vpnStatus.domainsBlocked}",
+                                accent = EmeraldShield,
+                                modifier = Modifier.weight(1f)
+                            )
+                            VpnMetricCell(
+                                label = "DoH Latency",
+                                value = if (vpnStatus.lastLatencyMs > 0) "${vpnStatus.lastLatencyMs} ms" else "Ready",
+                                accent = GoldAccent,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (vpnStatus.lastBlockedDomain.isNotBlank()) {
+                            Text(
+                                text = "Last Sinkholed: ${vpnStatus.lastBlockedDomain}",
+                                fontSize = 12.sp,
+                                color = MutedSlate,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                SettingToggleRow(
+                    title = "VPN DNS Ad-Firewall",
+                    subtitle = "Sinkhole ad, analytics, and cookie-consent domains at DNS level before traffic connects",
+                    enabled = dnsAdFilterEnabled,
+                    onClick = { onToggleDnsAdFilter(!dnsAdFilterEnabled) },
+                    icon = Icons.Default.Shield,
+                    accentColor = EmeraldShield,
+                    modifier = Modifier.testTag("vpn_dns_filter_toggle")
+                )
+
+                Text("Encrypted DNS-over-HTTPS (RFC 8484) Resolver", fontSize = 14.sp, color = MutedSlate)
 
             VpnRegion.entries.forEach { region ->
                 val isSelected = region == selectedRegion
@@ -661,7 +784,7 @@ fun VpnControlDialog(
                     borderWidth = 1.5.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(54.dp)
                         .testTag("vpn_region_${region.name.lowercase()}")
                 ) {
                     Row(
@@ -671,13 +794,36 @@ fun VpnControlDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(region.label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(region.pingHint, fontSize = 13.sp, color = LocalContentColor.current.copy(alpha = 0.78f))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(region.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(region.dohHost, fontSize = 11.sp, color = LocalContentColor.current.copy(alpha = 0.65f))
+                        }
+                        Text(region.pingHint, fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.82f))
                     }
                 }
             }
+
+            Text(
+                text = "Uses Android VpnService locally to encrypt DNS over HTTPS and sinkhole tracker domains on-device without slowing down video streams or changing your external IP.",
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = MutedSlate
+            )
         }
         }
+    }
+}
+
+@Composable
+private fun VpnMetricCell(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = accent)
+        Text(label, fontSize = 11.sp, color = MutedSlate)
     }
 }
 
@@ -688,8 +834,12 @@ fun SettingsDialog(
     hasIncognitoPin: Boolean,
     onSelectUserAgent: (UserAgentMode) -> Unit,
     onToggleAdBlocker: (Boolean) -> Unit,
+    onSelectAdBlockLevel: (AdBlockLevel) -> Unit = {},
+    onToggleCookieBannerBlock: (Boolean) -> Unit = {},
     onToggleSecureMode: (Boolean) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onToggleWebDarkFilter: (Boolean) -> Unit = {},
+    onToggleFullscreenBrowsing: (Boolean) -> Unit,
     onOpenCompliance: (ComplianceTab) -> Unit,
     onOpenSetIncognitoPin: () -> Unit,
     onClearIncognitoPin: () -> Unit,
@@ -780,15 +930,60 @@ fun SettingsDialog(
 
                 SettingToggleRow(
                     title = "Ad & Tracker Blocker",
-                    subtitle = "Blocks third-party ad networks and popup windows",
+                    subtitle = "Blocks third-party ad networks, malvertising, and popup windows",
                     enabled = preferences.adBlockerEnabled,
                     onClick = { onToggleAdBlocker(!preferences.adBlockerEnabled) },
                     modifier = Modifier.testTag("settings_adblocker_toggle")
                 )
 
+                if (preferences.adBlockerEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(TheaterSurfaceElevated, RoundedCornerShape(12.dp))
+                            .border(1.dp, SubtleBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "AdBlock Strength • ${preferences.adBlockLevel.description}",
+                            fontSize = 12.sp,
+                            color = MutedSlate
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AdBlockLevel.entries.forEach { level ->
+                                val selected = level == preferences.adBlockLevel
+                                TvClickButton(
+                                    onClick = { onSelectAdBlockLevel(level) },
+                                    containerColor = if (selected) EmeraldShield else TheaterSurface,
+                                    contentColor = if (selected) TheaterVoid else CrispWhite,
+                                    focusedContainerColor = ElectricCyan,
+                                    focusedContentColor = TheaterVoid,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("settings_adblock_level_${level.name.lowercase()}")
+                                ) {
+                                    Text(level.label, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    SettingToggleRow(
+                        title = "Auto-Hide Cookie & Consent Banners",
+                        subtitle = "Suppresses GDPR/cookie overlays and unlocks page scrolling",
+                        enabled = preferences.cookieBannerBlockEnabled,
+                        onClick = { onToggleCookieBannerBlock(!preferences.cookieBannerBlockEnabled) },
+                        icon = Icons.Default.Cookie,
+                        accentColor = GoldAccent,
+                        modifier = Modifier.testTag("settings_cookie_banner_toggle")
+                    )
+                }
+
                 SettingToggleRow(
                     title = "Secure Mode",
-                    subtitle = "Blocks 3rd-party cookies, upgrades HTTP to HTTPS, and injects anti-fingerprinting JS",
+                    subtitle = "Blocks 3rd-party cookies, upgrades HTTP to HTTPS, strips tracking params & injects anti-fingerprinting JS",
                     enabled = preferences.secureModeEnabled,
                     onClick = { onToggleSecureMode(!preferences.secureModeEnabled) },
                     modifier = Modifier.testTag("settings_secure_mode_toggle")
@@ -807,6 +1002,26 @@ fun SettingsDialog(
                     statusLabel = if (preferences.isDarkTheme) "DARK" else "LIGHT",
                     accentColor = GoldAccent,
                     modifier = Modifier.testTag("settings_theme_toggle")
+                )
+
+                SettingToggleRow(
+                    title = "Web Night Filter",
+                    subtitle = "Applies smart contrast-safe dark rendering to bright websites while keeping photos/video clear",
+                    enabled = preferences.webDarkFilterEnabled,
+                    onClick = { onToggleWebDarkFilter(!preferences.webDarkFilterEnabled) },
+                    icon = Icons.Default.Contrast,
+                    accentColor = GoldAccent,
+                    modifier = Modifier.testTag("settings_web_dark_toggle")
+                )
+
+                SettingToggleRow(
+                    title = "Full Screen Browsing",
+                    subtitle = "Hides system bars and minimizes browser chrome while surfing websites",
+                    enabled = preferences.fullscreenBrowsingEnabled,
+                    onClick = { onToggleFullscreenBrowsing(!preferences.fullscreenBrowsingEnabled) },
+                    icon = Icons.Default.Fullscreen,
+                    accentColor = ElectricCyan,
+                    modifier = Modifier.testTag("settings_fullscreen_toggle")
                 )
 
                 if (compactDialog) {

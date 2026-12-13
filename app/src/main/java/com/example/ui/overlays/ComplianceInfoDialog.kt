@@ -269,7 +269,7 @@ private fun HelpSupportContent(
         ComplianceSectionCard(
             title = "Smart TV Remote & Navigation",
             body = "• D-Pad Arrows move focus across Hub sections, Quicklinks, and web toolbar buttons; hover or focus reveals button labels.\n" +
-                "• Press Menu / Show Toolbar button in the top-right to open navigation, tabs, zoom, Find in Page, and Bookmarks.\n" +
+                "• Press Menu / Show Toolbar button at the top-center to open navigation, tabs, zoom, Find in Page, and Bookmarks.\n" +
                 "• Cursor Mode turns the D-pad into an on-screen pointer (press Center to click, Back to exit Cursor Mode)."
         )
 
@@ -280,18 +280,18 @@ private fun HelpSupportContent(
         )
 
         ComplianceSectionCard(
-            title = "Safety, AdBlocker, VPN & Theme Controls",
-            body = "• Ad & Tracker Blocker filters known third-party ad hosts and blocks unwanted popups locally.\n" +
-                "• Built-in VPN Shield configures an on-device Android VpnService local tunnel with DNS privacy (1.1.1.1 / 9.9.9.9).\n" +
+            title = "Safety, AdBlocker, DoH VPN & Theme Controls",
+            body = "• Ad & Tracker Blocker offers Standard and Strict filtering modes, hides cookie-consent overlays, strips tracking parameters, and supports per-site whitelisting inside Page Info.\n" +
+                "• Built-in VPN Shield uses Android VpnService locally to encrypt DNS lookups over HTTPS (RFC 8484 via AdGuard, Cloudflare Malware Shield, Quad9, or Google DoH) and sinkhole tracker domains on-device.\n" +
                 "• Kids Safe Mode restricts browsing to educational allowlisted sites and protects Settings with an optional 4-digit Parent PIN.\n" +
-                "• Toggle Dark / Light Mode anytime from Settings or the quick theme icon in the navigation bar."
+                "• Toggle Dark / Light App Theme or Web Night Filter anytime from Settings or the quick toolbar icons."
         )
 
         ComplianceSectionCard(
-            title = "Bookmarks, History, Tabs & Downloads",
-            body = "• Manage saved Bookmarks (edit, search, pin to Quicklinks) and History (delete item, clear last hour, today, or all) from the Rail or Toolbar.\n" +
-                "• Accidentally closed a tab? Open the Tab Switcher and tap Reopen Closed Tab.\n" +
-                "• Downloaded PDF files open inside the built-in PDF Viewer without requiring external permissions."
+            title = "Bookmarks, History, Tabs & Media",
+            body = "• Manage Bookmarks and History from the Rail or Toolbar, and get instant Omnibox suggestions from Quicklinks, Bookmarks, and History as you type.\n" +
+                "• Open the Tab Switcher to duplicate tabs, close other tabs, or reopen recently closed tabs.\n" +
+                "• ExoPlayer Theater supports 10s D-pad seek and variable playback speed (0.75x–2.0x), and downloaded PDFs open directly in the built-in PDF Viewer."
         )
     }
 }
@@ -310,7 +310,7 @@ private fun PrivacyPolicyContent() {
 
         ComplianceSectionCard(
             title = "1. Data Stored Locally on Your Device",
-            body = "• Preferences (Search Engine, User-Agent Profile, Dark/Light Theme, AdBlocker, Secure Mode, Kids Safe Mode, News Language, and VPN Region) are saved locally using Jetpack DataStore.\n" +
+            body = "• Preferences (Search Engine, User-Agent Profile, Dark/Light Theme, Web Night Filter, AdBlocker Strength, Cookie Banner Blocker, Per-Site Allowlist, Secure Mode, Kids Safe Mode, News Language, and DoH VPN Resolver) are saved locally using Jetpack DataStore.\n" +
                 "• Bookmarks, Browsing History, Pinned Quicklinks, and Download Records are stored locally in an on-device Room SQLite database.\n" +
                 "• Optional 4-digit Kids Mode and Incognito PINs are stored locally as salted SHA-256 hashes inside Android EncryptedSharedPreferences (AES-256) and excluded from cloud backups."
         )
@@ -330,9 +330,9 @@ private fun PrivacyPolicyContent() {
         )
 
         ComplianceSectionCard(
-            title = "4. Built-in AdBlocker & Local VPN Shield",
-            body = "• Ad & Tracker filtering runs 100% locally against bundled filter rules.\n" +
-                "• The built-in VPN Shield uses Android's VpnService API locally on-device with privacy DNS (1.1.1.1 / 9.9.9.9) and does not upload traffic logs to YV."
+            title = "4. Built-in AdBlocker & Encrypted DoH VPN Shield",
+            body = "• Ad & Tracker filtering runs 100% locally against bundled filter rules, cosmetic selectors, and your per-site whitelist.\n" +
+                "• The built-in VPN Shield uses Android's VpnService API on-device to sinkhole blocked tracker domains locally and encrypt clean DNS queries over DNS-over-HTTPS (RFC 8484) to your selected resolver (AdGuard, Cloudflare, Quad9, or Google). It does not upload browsing logs to YV or mask your external IP address."
         )
 
         ComplianceSectionCard(
@@ -380,7 +380,7 @@ private fun TermsOfServiceContent() {
 
         ComplianceSectionCard(
             title = "4. Security Tools & Disclaimer",
-            body = "Ad & Tracker Blocker, Secure Mode (HTTPS upgrade / SSL warnings), and the Local VPN Shield are provided on an \"as is\" basis to enhance privacy and convenience without warranty of uninterrupted network protection."
+            body = "Ad & Tracker Blocker, Secure Mode (HTTPS upgrade / SSL warnings), and the Encrypted DoH & DNS Firewall VPN Shield are provided on an \"as is\" basis to enhance DNS privacy and convenience without claiming external IP masking or uninterrupted network protection."
         )
 
         ComplianceSectionCard(

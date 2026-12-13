@@ -366,7 +366,7 @@ fun QuicklinkBrandLogo(
                     text = "NASA",
                     fontSize = (size.value * 0.26f).sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = CrispWhite
+                    color = Color.White
                 )
             }
         }
@@ -392,7 +392,7 @@ fun QuicklinkBrandLogo(
                 modifier = modifier
                     .size(size)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(TheaterVoid.copy(alpha = 0.88f))
+                    .background(Color(0xFF101827))
                     .border(1.dp, accentColor, RoundedCornerShape(10.dp)),
                 contentAlignment = Alignment.Center
             ) {

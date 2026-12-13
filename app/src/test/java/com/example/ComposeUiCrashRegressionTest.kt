@@ -1,11 +1,20 @@
 package com.example
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +60,15 @@ class ComposeUiCrashRegressionTest {
         composeRule.onNodeWithTag("rail_theme").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        // Navigate across all Hub sections
+        // Navigate across all Hub sections and verify Back returns to Home cleanly
+        composeRule.onNodeWithTag("rail_videos").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("omnibox_input").assertIsDisplayed()
+
         composeRule.onNodeWithTag("rail_videos").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("rail_news").performClick()
@@ -79,11 +96,23 @@ class ComposeUiCrashRegressionTest {
         composeRule.onNodeWithTag("library_close_button").performClick()
         composeRule.waitForIdle()
 
-        // Tab Switcher -> New Tab -> Close with X
+        // Tab Switcher -> New Tab -> Duplicate Tab -> Close Other Tabs -> Close with X
         composeRule.onNodeWithTag("hub_tabs_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tab_switcher_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("new_tab_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hub_tabs_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(
+            SemanticsMatcher("startsWith duplicate_tab_button_") { node ->
+                node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("duplicate_tab_button_") == true
+            }
+        ).onFirst().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("hub_tabs_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("close_other_tabs_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("hub_tabs_button").performClick()
         composeRule.waitForIdle()
@@ -99,26 +128,54 @@ class ComposeUiCrashRegressionTest {
             composeRule.onAllNodesWithTag("search_engine_dialog").fetchSemanticsNodes().isEmpty()
         }
 
-        // VPN Dialog open & close with X
+        // VPN Dialog -> DNS Ad-Firewall toggle & DoH resolver selection -> close with X
         composeRule.onNodeWithTag("rail_vpn").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("vpn_dialog").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("vpn_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("vpn_dns_filter_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("vpn_dns_filter_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("vpn_region_cloudflare_sec").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("vpn_region_adguard_doh").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("vpn_close_button").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("vpn_dialog").fetchSemanticsNodes().isEmpty()
         }
 
-        // Settings Dialog -> toggle AdBlocker & Dark/Light Theme -> open Help/Privacy/Terms -> close with X
+        // Settings Dialog -> AdBlock levels, Cookie hiding, Web Night Filter, AdBlocker & Theme -> Help/Privacy/Terms -> close with X
         composeRule.onNodeWithTag("rail_settings").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("settings_dialog").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("settings_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_adblock_level_strict").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_adblock_level_standard").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_cookie_banner_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_cookie_banner_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_web_dark_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_web_dark_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_adblocker_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_adblocker_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_theme_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_theme_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_fullscreen_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_fullscreen_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_help_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -141,6 +198,105 @@ class ComposeUiCrashRegressionTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("settings_dialog").fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land-television")
+    fun `tv full screen browsing opens cursor overlay and responds to dpad and toolbar toggle`() {
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("welcome_screen").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("welcome_continue_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("welcome_screen").fetchSemanticsNodes().isEmpty()
+        }
+
+        // Launch browser from omnibox on Smart TV
+        composeRule.onNodeWithTag("omnibox_input").performTextInput("wikipedia.org")
+        composeRule.onNodeWithTag("omnibox_go_button").performClick()
+        composeRule.waitForIdle()
+
+        // Virtual cursor overlay auto-activates on Smart TV and non-overlapping top pill is shown
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("virtual_cursor_overlay").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("virtual_cursor_overlay").assertIsDisplayed()
+        composeRule.onNodeWithTag("show_top_bar_button").assertIsDisplayed()
+
+        // D-pad movement on cursor overlay executes smoothly without crashing
+        composeRule.onNodeWithTag("virtual_cursor_overlay").performKeyInput {
+            pressKey(Key.DirectionDown)
+            pressKey(Key.DirectionRight)
+            pressKey(Key.DirectionLeft)
+        }
+        composeRule.waitForIdle()
+
+        // Open toolbar via top handle pill and verify Full Screen, Cursor, Web Night Filter, Bookmarks & History buttons
+        composeRule.onNodeWithTag("show_top_bar_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("top_fullscreen_button").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("top_bookmark_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_library_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_history_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_fullscreen_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_cursor_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_web_dark_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_web_dark_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Clicking History button from WebView toolbar opens Bookmarks & History drawer
+        composeRule.onNodeWithTag("top_history_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("bookmarks_history_drawer").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("bookmarks_history_drawer").assertIsDisplayed()
+        composeRule.onNodeWithTag("library_close_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("bookmarks_history_drawer").fetchSemanticsNodes().isEmpty()
+        }
+
+        // Open Page Info menu on WebView and verify per-site AdBlock toggle, zoom presets, and History beside Bookmarks
+        composeRule.onNodeWithTag("top_page_info_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("page_info_dialog").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("page_info_site_adblock_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("page_info_site_adblock_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("page_info_zoom_125").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("page_info_zoom_100").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("page_info_bookmarks_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("page_info_history_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("page_info_history_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("bookmarks_history_drawer").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("library_close_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("top_hide_button").performClick()
+        composeRule.waitForIdle()
+
+        // Single Back key press while Virtual Cursor is active disables Cursor Mode without exiting the browser stage
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("virtual_cursor_overlay").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("virtual_cursor_overlay").requestFocus()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("virtual_cursor_overlay").performKeyInput {
+            pressKey(Key.Back)
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("virtual_cursor_overlay").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("show_top_bar_button").assertIsDisplayed()
     }
 
     @Test

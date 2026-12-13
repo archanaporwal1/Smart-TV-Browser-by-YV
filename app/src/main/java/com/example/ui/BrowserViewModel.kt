@@ -2,8 +2,11 @@ package com.example.ui
 
 import android.app.Application
 import android.app.DownloadManager
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Environment
 import android.webkit.CookieManager
@@ -19,14 +22,17 @@ import com.example.data.local.DownloadRecordEntity
 import com.example.data.local.HistoryEntity
 import com.example.data.local.PinSecurityManager
 import com.example.data.local.QuicklinkEntity
+import com.example.data.model.AdBlockLevel
 import com.example.data.model.BrowserTab
 import com.example.data.model.HubSection
 import com.example.data.model.KidsAllowlist
 import com.example.data.model.LinkContextInfo
 import com.example.data.model.NewsArticle
 import com.example.data.model.NewsLanguage
+import com.example.data.model.OmniboxSuggestion
 import com.example.data.model.SearchEngine
 import com.example.data.model.SmartOmniboxResolver
+import com.example.data.model.SuggestionSource
 import com.example.data.model.UserAgentMode
 import com.example.data.model.VideoCategory
 import com.example.data.model.VideoFeedItem
@@ -83,6 +89,7 @@ data class BrowserUiState(
     val activeTabId: String = "",
     val isIncognitoMode: Boolean = false,
     val omniboxInput: String = "",
+    val omniboxSuggestions: List<OmniboxSuggestion> = emptyList(),
     val isVoiceListening: Boolean = false,
     val isTopBarVisible: Boolean = true,
     val isCursorModeEnabled: Boolean = false,
@@ -172,6 +179,36 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var pendingParentTarget = ParentProtectedTarget.NONE
     private var pendingLibraryTab = 0
     private val guestFallbackAttempted = HashSet<String>()
+    private var userOverrodeCursorMode = false
+    private var registeredTvEnvironment = false
+    private val _fullscreenOverride = MutableStateFlow<Boolean?>(null)
+    private var fullscreenWriteVersion = 0L
+
+    private fun effectiveFullscreenBrowsing(): Boolean =
+        _fullscreenOverride.value ?: uiState.value.preferences.fullscreenBrowsingEnabled
+
+    private fun detectTvOrNonTouchDevice(): Boolean = runCatching {
+        if (registeredTvEnvironment) return true
+        val app = getApplication<Application>()
+        val uiModeManager = app.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        val configUiMode = app.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        val isTvUi = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            configUiMode == Configuration.UI_MODE_TYPE_TELEVISION
+        val pm = app.packageManager
+        val isLeanback = pm?.hasSystemFeature(PackageManager.FEATURE_LEANBACK) == true
+        val hasTouch = pm?.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) != false
+        isTvUi || isLeanback || !hasTouch
+    }.getOrDefault(false)
+
+    fun registerTvEnvironment(isTv: Boolean) {
+        if (isTv) {
+            registeredTvEnvironment = true
+        }
+    }
+
+    private fun resolvedCursorStateForNavigation(currentEnabled: Boolean): Boolean {
+        return if (userOverrodeCursorMode) currentEnabled else (detectTvOrNonTouchDevice() || currentEnabled)
+    }
 
     private data class LocalDataSnapshot(
         val prefs: BrowserPreferencesState,
@@ -204,21 +241,42 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val uiState: StateFlow<BrowserUiState> = combine(
         _session,
         dataSnapshotFlow,
-        BrowserVpnService.vpnStatus
-    ) { session, data, vpn ->
-        val effectiveSection = if (data.prefs.kidsModeEnabled && session.activeHubSection == HubSection.NEWS) {
+        BrowserVpnService.vpnStatus,
+        _fullscreenOverride
+    ) { session, data, vpn, fsOverride ->
+        adBlockerEngine.updateConfig(
+            level = data.prefs.adBlockLevel,
+            cookieBannerBlockEnabled = data.prefs.cookieBannerBlockEnabled,
+            allowlistedHosts = data.prefs.allowlistedAdHosts
+        )
+        val effectivePrefs = if (fsOverride != null) {
+            data.prefs.copy(fullscreenBrowsingEnabled = fsOverride)
+        } else {
+            data.prefs
+        }
+        val effectiveSection = if (effectivePrefs.kidsModeEnabled && session.activeHubSection == HubSection.NEWS) {
             HubSection.HOME
         } else {
             session.activeHubSection
         }
-        val effectiveQuicklinks = if (data.prefs.kidsModeEnabled) {
+        val effectiveQuicklinks = if (effectivePrefs.kidsModeEnabled) {
             data.quicklinks.filter { it.isKidSafe || KidsAllowlist.isUrlAllowed(it.url) }
         } else {
             data.quicklinks
         }
+        val suggestions = buildOmniboxSuggestions(
+            query = session.omniboxInput,
+            activeTabUrl = session.activeTab.url,
+            kidsModeEnabled = effectivePrefs.kidsModeEnabled,
+            incognitoMode = session.isIncognitoMode,
+            quicklinks = effectiveQuicklinks,
+            bookmarks = data.bookmarks,
+            history = data.history
+        )
         session.copy(
             activeHubSection = effectiveSection,
-            preferences = data.prefs,
+            omniboxSuggestions = suggestions,
+            preferences = effectivePrefs,
             quicklinks = effectiveQuicklinks,
             bookmarks = data.bookmarks,
             history = data.history,
@@ -281,6 +339,54 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _session.update { it.copy(isVoiceListening = listening) }
     }
 
+    private fun buildOmniboxSuggestions(
+        query: String,
+        activeTabUrl: String,
+        kidsModeEnabled: Boolean,
+        incognitoMode: Boolean,
+        quicklinks: List<QuicklinkEntity>,
+        bookmarks: List<BookmarkEntity>,
+        history: List<HistoryEntity>
+    ): List<OmniboxSuggestion> {
+        val cleanQuery = query.trim().lowercase()
+        if (cleanQuery.length < 2) return emptyList()
+        val activeNorm = SmartOmniboxResolver.normalizeUrlForMatch(activeTabUrl)
+        if (activeNorm.isNotEmpty() && SmartOmniboxResolver.normalizeUrlForMatch(query) == activeNorm) {
+            return emptyList()
+        }
+
+        val seenUrls = HashSet<String>(12)
+        if (activeNorm.isNotEmpty()) seenUrls.add(activeNorm)
+        val out = ArrayList<OmniboxSuggestion>(5)
+
+        fun tryAdd(title: String, url: String, source: SuggestionSource) {
+            if (out.size >= 5 || url.isBlank()) return
+            if (kidsModeEnabled && !KidsAllowlist.isUrlAllowed(url)) return
+            val norm = SmartOmniboxResolver.normalizeUrlForMatch(url)
+            if (norm.isEmpty() || !seenUrls.add(norm)) return
+            if (title.lowercase().contains(cleanQuery) || url.lowercase().contains(cleanQuery)) {
+                out.add(
+                    OmniboxSuggestion(
+                        title = title.ifBlank { SmartOmniboxResolver.extractHost(url).ifBlank { url } },
+                        url = url,
+                        source = source
+                    )
+                )
+            }
+        }
+
+        quicklinks.forEach { tryAdd(it.title, it.url, SuggestionSource.QUICKLINK) }
+        bookmarks.forEach { tryAdd(it.title, it.url, SuggestionSource.BOOKMARK) }
+        if (!incognitoMode && !kidsModeEnabled) {
+            history.forEach { tryAdd(it.title, it.url, SuggestionSource.HISTORY) }
+        }
+        return out
+    }
+
+    fun openSuggestion(suggestion: OmniboxSuggestion) {
+        openUrlInActiveTab(suggestion.url)
+    }
+
     fun submitOmnibox(rawInput: String = _session.value.omniboxInput) {
         val state = uiState.value
         val resolved = SmartOmniboxResolver.resolveInput(
@@ -313,9 +419,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         val currentTabs = _session.value.tabs
         val targetId = _session.value.activeTabId.ifBlank { currentTabs.first().id }
+        guestFallbackAttempted.removeAll { it.startsWith("$targetId:") }
         val updatedTabs = currentTabs.map { tab ->
             if (tab.id == targetId) {
-                tab.copy(url = safeUrl, isLoading = true, loadProgress = 10)
+                tab.copy(
+                    url = safeUrl,
+                    isLoading = true,
+                    loadProgress = 10,
+                    blockedCount = 0,
+                    blockedDomainCounts = emptyMap()
+                )
             } else {
                 tab
             }
@@ -327,7 +440,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 tabs = updatedTabs,
                 activeTabId = targetId,
                 omniboxInput = safeUrl,
-                isTopBarVisible = false,
+                isTopBarVisible = !effectiveFullscreenBrowsing(),
+                isCursorModeEnabled = resolvedCursorStateForNavigation(it.isCursorModeEnabled),
                 isTabSwitcherOpen = false,
                 isBookmarksDrawerOpen = false,
                 isPageInfoOpen = false,
@@ -378,6 +492,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             showToast("Blocked by Kids Mode • Educational sites only")
             return
         }
+        val fullscreenPref = effectiveFullscreenBrowsing()
         val newTab = BrowserTab(
             title = if (incognito) "Incognito Tab" else "New Tab",
             url = safeUrl,
@@ -391,7 +506,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 isBrowserOpen = safeUrl.isNotBlank(),
                 omniboxInput = safeUrl,
                 isTabSwitcherOpen = false,
-                isTopBarVisible = safeUrl.isBlank(),
+                isTopBarVisible = safeUrl.isBlank() || !fullscreenPref,
+                isCursorModeEnabled = if (safeUrl.isNotBlank()) resolvedCursorStateForNavigation(it.isCursorModeEnabled) else it.isCursorModeEnabled,
                 isFindBarVisible = false,
                 findQuery = "",
                 findCurrentMatch = 0,
@@ -406,13 +522,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun selectTab(tabId: String) {
+        val state = uiState.value
         val target = _session.value.tabs.firstOrNull { it.id == tabId } ?: return
+        if (state.preferences.kidsModeEnabled &&
+            target.url.isNotBlank() &&
+            !KidsAllowlist.isUrlAllowed(target.url)
+        ) {
+            showToast("Tab blocked by Kids Safe Mode • Educational sites only")
+            return
+        }
+        val openingPage = target.url.isNotBlank()
+        val fullscreenPref = effectiveFullscreenBrowsing()
         _session.update {
             it.copy(
                 activeTabId = target.id,
                 isIncognitoMode = target.isIncognito,
                 omniboxInput = target.url,
-                isBrowserOpen = target.url.isNotBlank(),
+                isBrowserOpen = openingPage,
+                isTopBarVisible = if (openingPage) !fullscreenPref else true,
+                isCursorModeEnabled = if (openingPage) resolvedCursorStateForNavigation(it.isCursorModeEnabled) else false,
+                isFullscreenVideo = false,
+                isHtml5VideoPlaying = false,
+                pendingPopup = null,
+                pendingLinkContext = null,
                 isTabSwitcherOpen = false,
                 isFindBarVisible = false,
                 findQuery = "",
@@ -426,6 +558,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeTab(tabId: String) {
         val closingTab = _session.value.tabs.firstOrNull { it.id == tabId }
+        guestFallbackAttempted.removeAll { it.startsWith("$tabId:") }
         _webCommands.tryEmit(TabWebCommand.CloseTab(tabId))
         val updatedClosedStack = if (closingTab != null && !closingTab.isIncognito && closingTab.url.isNotBlank()) {
             (listOf(closingTab) + _session.value.recentlyClosedTabs).take(10)
@@ -484,7 +617,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun reopenLastClosedTab() {
         val closed = _session.value.recentlyClosedTabs.firstOrNull() ?: return
-        if (uiState.value.preferences.kidsModeEnabled && !KidsAllowlist.isUrlAllowed(closed.url)) {
+        val state = uiState.value
+        if (state.preferences.kidsModeEnabled && !KidsAllowlist.isUrlAllowed(closed.url)) {
             showToast("Closed tab blocked by Kids Safe Mode")
             return
         }
@@ -502,13 +636,81 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 isBrowserOpen = restored.url.isNotBlank(),
                 omniboxInput = restored.url,
                 isTabSwitcherOpen = false,
-                isTopBarVisible = restored.url.isBlank()
+                isTopBarVisible = restored.url.isBlank() || !effectiveFullscreenBrowsing(),
+                isCursorModeEnabled = if (restored.url.isNotBlank()) resolvedCursorStateForNavigation(it.isCursorModeEnabled) else it.isCursorModeEnabled
             )
         }
         if (restored.url.isNotBlank()) {
             _webCommands.tryEmit(TabWebCommand.LoadUrl(restored.id, restored.url))
         }
         showToast("Reopened ${closed.title}")
+    }
+
+    fun duplicateTab(tabId: String) {
+        val source = _session.value.tabs.firstOrNull { it.id == tabId } ?: return
+        val state = uiState.value
+        if (state.preferences.kidsModeEnabled &&
+            (source.isIncognito || (source.url.isNotBlank() && !KidsAllowlist.isUrlAllowed(source.url)))
+        ) {
+            showToast("Blocked by Kids Safe Mode")
+            return
+        }
+        val copyTab = BrowserTab(
+            title = source.title.ifBlank { "New Tab" },
+            url = source.url,
+            isIncognito = source.isIncognito,
+            zoomPercent = source.zoomPercent,
+            isLoading = source.url.isNotBlank(),
+            loadProgress = if (source.url.isNotBlank()) 10 else 0
+        )
+        val fullscreenPref = effectiveFullscreenBrowsing()
+        _session.update {
+            val idx = it.tabs.indexOfFirst { t -> t.id == tabId }
+            val updated = it.tabs.toMutableList().apply {
+                if (idx >= 0) add(idx + 1, copyTab) else add(copyTab)
+            }
+            it.copy(
+                tabs = updated,
+                activeTabId = copyTab.id,
+                isIncognitoMode = copyTab.isIncognito,
+                isBrowserOpen = copyTab.url.isNotBlank(),
+                omniboxInput = copyTab.url,
+                isTabSwitcherOpen = false,
+                isTopBarVisible = copyTab.url.isBlank() || !fullscreenPref
+            )
+        }
+        if (copyTab.url.isNotBlank()) {
+            _webCommands.tryEmit(TabWebCommand.LoadUrl(copyTab.id, copyTab.url))
+        }
+        showToast("Duplicated tab")
+    }
+
+    fun closeOtherTabs(keepTabId: String) {
+        val tabs = _session.value.tabs
+        if (tabs.size <= 1) return
+        val keep = tabs.firstOrNull { it.id == keepTabId } ?: return
+        val toClose = tabs.filterNot { it.id == keep.id }
+        val closedIncognitoIds = toClose.filter { it.isIncognito }.map { it.id }
+        toClose.forEach { tab ->
+            guestFallbackAttempted.removeAll { it.startsWith("${tab.id}:") }
+            _webCommands.tryEmit(TabWebCommand.CloseTab(tab.id))
+        }
+        if (closedIncognitoIds.isNotEmpty() && !keep.isIncognito) {
+            _webCommands.tryEmit(TabWebCommand.WipeIncognitoData(closedIncognitoIds))
+        }
+        val recentlyClosedToAdd = toClose.filter { !it.isIncognito && it.url.isNotBlank() }
+        _session.update { state ->
+            state.copy(
+                tabs = listOf(keep),
+                activeTabId = keep.id,
+                isIncognitoMode = keep.isIncognito,
+                omniboxInput = keep.url,
+                isBrowserOpen = keep.url.isNotBlank() && state.isBrowserOpen,
+                recentlyClosedTabs = (recentlyClosedToAdd + state.recentlyClosedTabs).take(10),
+                isTabSwitcherOpen = false
+            )
+        }
+        showToast("Closed ${toClose.size} other tab${if (toClose.size == 1) "" else "s"}")
     }
 
     fun returnToContentHub() {
@@ -529,7 +731,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun goBack() {
-        val activeId = uiState.value.activeTab.id
+        val activeId = _session.value.activeTab.id
         _session.update {
             it.copy(
                 webSafetyAlert = if (it.webSafetyAlert?.tabId == activeId) null else it.webSafetyAlert,
@@ -540,15 +742,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun goForward() {
-        val activeId = uiState.value.activeTab.id
+        val activeId = _session.value.activeTab.id
         _webCommands.tryEmit(TabWebCommand.GoForward(activeId))
     }
 
     fun reloadOrStop() {
-        val tab = uiState.value.activeTab
+        val tab = _session.value.activeTab
         if (tab.isLoading) {
             _webCommands.tryEmit(TabWebCommand.Stop(tab.id))
         } else {
+            guestFallbackAttempted.removeAll { it.startsWith("${tab.id}:") }
             _session.update {
                 it.copy(
                     webLoadFailure = if (it.webLoadFailure?.tabId == tab.id) null else it.webLoadFailure,
@@ -560,24 +763,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun scrollToTopActiveTab() {
-        _webCommands.tryEmit(TabWebCommand.ScrollToTop(uiState.value.activeTab.id))
+        _webCommands.tryEmit(TabWebCommand.ScrollToTop(_session.value.activeTab.id))
     }
 
     fun zoomInActiveTab() {
-        val tab = uiState.value.activeTab
+        val tab = _session.value.activeTab
         val next = (tab.zoomPercent + 15).coerceAtMost(200)
         updateTabZoom(tab.id, next)
     }
 
     fun zoomOutActiveTab() {
-        val tab = uiState.value.activeTab
+        val tab = _session.value.activeTab
         val next = (tab.zoomPercent - 15).coerceAtLeast(60)
         updateTabZoom(tab.id, next)
     }
 
     fun resetZoomActiveTab() {
-        val tab = uiState.value.activeTab
+        val tab = _session.value.activeTab
         updateTabZoom(tab.id, 100)
+    }
+
+    fun setZoomPercentActiveTab(percent: Int) {
+        val tab = _session.value.activeTab
+        updateTabZoom(tab.id, percent.coerceIn(60, 200))
     }
 
     private fun updateTabZoom(tabId: String, nextZoom: Int) {
@@ -596,7 +804,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun closeFindInPage() {
-        val activeId = uiState.value.activeTab.id
+        val activeId = _session.value.activeTab.id
         _session.update {
             it.copy(
                 isFindBarVisible = false,
@@ -609,7 +817,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun updateFindQuery(query: String) {
-        val activeId = uiState.value.activeTab.id
+        val activeId = _session.value.activeTab.id
         _session.update {
             it.copy(
                 findQuery = query,
@@ -621,7 +829,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun findNextMatch(forward: Boolean) {
-        val activeId = uiState.value.activeTab.id
+        val activeId = _session.value.activeTab.id
         if (_session.value.findQuery.isBlank()) return
         _webCommands.tryEmit(TabWebCommand.FindNext(activeId, forward))
     }
@@ -637,7 +845,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleActiveWebVideoPlayPause() {
-        _webCommands.tryEmit(TabWebCommand.ToggleVideoPlayPause(uiState.value.activeTab.id))
+        _webCommands.tryEmit(TabWebCommand.ToggleVideoPlayPause(_session.value.activeTab.id))
     }
 
     fun setTopBarVisible(visible: Boolean) {
@@ -650,6 +858,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleCursorMode() {
+        userOverrodeCursorMode = true
         _session.update {
             val next = !it.isCursorModeEnabled
             it.copy(
@@ -677,9 +886,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onWebPageStarted(tabId: String, url: String) {
+        val newHost = SmartOmniboxResolver.extractHost(url)
         _session.update { state ->
-            val updated = state.tabs.map {
-                if (it.id == tabId) it.copy(url = url, isLoading = true, loadProgress = 12) else it
+            val updated = state.tabs.map { tab ->
+                if (tab.id == tabId) {
+                    val prevHost = SmartOmniboxResolver.extractHost(tab.url)
+                    val hostChanged = newHost.isNotEmpty() && prevHost.isNotEmpty() && newHost != prevHost
+                    tab.copy(
+                        url = url,
+                        isLoading = true,
+                        loadProgress = 12,
+                        blockedCount = if (hostChanged) 0 else tab.blockedCount,
+                        blockedDomainCounts = if (hostChanged) emptyMap() else tab.blockedDomainCounts
+                    )
+                } else {
+                    tab
+                }
             }
             state.copy(
                 tabs = updated,
@@ -742,11 +964,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun onAdBlocked(tabId: String) {
+    fun onAdBlocked(tabId: String, blockedHost: String = "") {
+        val cleanHost = blockedHost.trim().lowercase().removePrefix("www.")
         _session.update { state ->
             state.copy(
-                tabs = state.tabs.map {
-                    if (it.id == tabId) it.copy(blockedCount = it.blockedCount + 1) else it
+                tabs = state.tabs.map { tab ->
+                    if (tab.id == tabId) {
+                        val updatedDomains = if (cleanHost.isNotEmpty()) {
+                            val mutable = tab.blockedDomainCounts.toMutableMap()
+                            mutable[cleanHost] = (mutable[cleanHost] ?: 0) + 1
+                            if (mutable.size > 15) {
+                                mutable.entries
+                                    .sortedByDescending { it.value }
+                                    .take(15)
+                                    .associate { it.key to it.value }
+                            } else {
+                                mutable
+                            }
+                        } else {
+                            tab.blockedDomainCounts
+                        }
+                        tab.copy(
+                            blockedCount = tab.blockedCount + 1,
+                            blockedDomainCounts = updatedDomains
+                        )
+                    } else {
+                        tab
+                    }
                 }
             )
         }
@@ -791,6 +1035,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun retryFailedPage() {
         val failure = _session.value.webLoadFailure ?: return
+        guestFallbackAttempted.removeAll { it.startsWith("${failure.tabId}:") }
         _session.update { it.copy(webLoadFailure = null) }
         if (failure.url.isNotBlank()) {
             _webCommands.tryEmit(TabWebCommand.LoadUrl(failure.tabId, failure.url))
@@ -905,6 +1150,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun exitIncognitoSession() {
         val incognitoIds = _session.value.tabs.filter { it.isIncognito }.map { it.id }
+        incognitoIds.forEach { id -> guestFallbackAttempted.removeAll { it.startsWith("$id:") } }
         _webCommands.tryEmit(TabWebCommand.WipeIncognitoData(incognitoIds))
         val nonIncognito = _session.value.tabs.filterNot { it.isIncognito }
         val nextTabs = nonIncognito.ifEmpty { listOf(BrowserTab()) }
@@ -1255,10 +1501,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setUserAgentMode(mode: UserAgentMode) {
+        val state = uiState.value
         viewModelScope.launch {
-            repository.setUserAgentMode(mode)
-            if (uiState.value.isBrowserOpen) {
-                _webCommands.tryEmit(TabWebCommand.Reload(uiState.value.activeTab.id))
+            runCatching { repository.setUserAgentMode(mode) }
+            if (state.isBrowserOpen) {
+                _webCommands.tryEmit(
+                    TabWebCommand.SyncSettingsAndReload(
+                        tabId = state.activeTab.id,
+                        userAgentMode = mode,
+                        secureModeEnabled = state.preferences.secureModeEnabled,
+                        adBlockerEnabled = state.preferences.adBlockerEnabled
+                    )
+                )
             }
         }
     }
@@ -1270,19 +1524,92 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setAdBlockerEnabled(enabled: Boolean) {
+        val state = uiState.value
         viewModelScope.launch {
-            repository.setAdBlockerEnabled(enabled)
-            if (uiState.value.isBrowserOpen) {
-                _webCommands.tryEmit(TabWebCommand.Reload(uiState.value.activeTab.id))
+            runCatching { repository.setAdBlockerEnabled(enabled) }
+            if (state.isBrowserOpen) {
+                _webCommands.tryEmit(
+                    TabWebCommand.SyncSettingsAndReload(
+                        tabId = state.activeTab.id,
+                        userAgentMode = state.preferences.userAgentMode,
+                        secureModeEnabled = state.preferences.secureModeEnabled,
+                        adBlockerEnabled = enabled
+                    )
+                )
             }
         }
     }
 
+    fun setAdBlockLevel(level: AdBlockLevel) {
+        val state = uiState.value
+        adBlockerEngine.updateConfig(
+            level = level,
+            cookieBannerBlockEnabled = state.preferences.cookieBannerBlockEnabled,
+            allowlistedHosts = state.preferences.allowlistedAdHosts
+        )
+        viewModelScope.launch {
+            runCatching { repository.setAdBlockLevel(level) }
+            if (state.isBrowserOpen) {
+                _webCommands.tryEmit(TabWebCommand.Reload(state.activeTab.id))
+            }
+            showToast("AdBlock Filter: ${level.label}")
+        }
+    }
+
+    fun setCookieBannerBlockEnabled(enabled: Boolean) {
+        val state = uiState.value
+        adBlockerEngine.updateConfig(
+            level = state.preferences.adBlockLevel,
+            cookieBannerBlockEnabled = enabled,
+            allowlistedHosts = state.preferences.allowlistedAdHosts
+        )
+        viewModelScope.launch {
+            runCatching { repository.setCookieBannerBlockEnabled(enabled) }
+            if (state.isBrowserOpen) {
+                _webCommands.tryEmit(TabWebCommand.Reload(state.activeTab.id))
+            }
+            showToast(if (enabled) "Cookie Banner Blocker ON" else "Cookie Banner Blocker OFF")
+        }
+    }
+
+    fun toggleSiteAdBlockAllowlist(rawHost: String) {
+        val cleanHost = rawHost.trim().lowercase().removePrefix("www.")
+        if (cleanHost.isBlank()) return
+        val state = uiState.value
+        val currentlyAllowlisted = adBlockerEngine.isHostAllowlisted(cleanHost)
+        val nextAllowlisted = !currentlyAllowlisted
+        val nextSet = state.preferences.allowlistedAdHosts.toMutableSet().apply {
+            if (nextAllowlisted) add(cleanHost) else remove(cleanHost)
+        }
+        adBlockerEngine.updateConfig(
+            level = state.preferences.adBlockLevel,
+            cookieBannerBlockEnabled = state.preferences.cookieBannerBlockEnabled,
+            allowlistedHosts = nextSet
+        )
+        viewModelScope.launch {
+            runCatching { repository.setHostAdAllowlisted(cleanHost, nextAllowlisted) }
+            if (state.isBrowserOpen) {
+                _webCommands.tryEmit(TabWebCommand.Reload(state.activeTab.id))
+            }
+            showToast(
+                if (nextAllowlisted) "Ads allowed on $cleanHost" else "AdBlock restored on $cleanHost"
+            )
+        }
+    }
+
     fun setSecureModeEnabled(enabled: Boolean) {
+        val state = uiState.value
         viewModelScope.launch {
             runCatching { repository.setSecureModeEnabled(enabled) }
-            if (uiState.value.isBrowserOpen) {
-                _webCommands.tryEmit(TabWebCommand.Reload(uiState.value.activeTab.id))
+            if (state.isBrowserOpen) {
+                _webCommands.tryEmit(
+                    TabWebCommand.SyncSettingsAndReload(
+                        tabId = state.activeTab.id,
+                        userAgentMode = state.preferences.userAgentMode,
+                        secureModeEnabled = enabled,
+                        adBlockerEnabled = state.preferences.adBlockerEnabled
+                    )
+                )
             }
         }
     }
@@ -1296,6 +1623,45 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun toggleDarkTheme() {
         setDarkTheme(!uiState.value.preferences.isDarkTheme)
+    }
+
+    fun setWebDarkFilterEnabled(enabled: Boolean) {
+        val state = uiState.value
+        if (state.isBrowserOpen) {
+            _webCommands.tryEmit(TabWebCommand.ApplyWebDarkFilter(state.activeTab.id, enabled))
+        }
+        viewModelScope.launch {
+            runCatching { repository.setWebDarkFilterEnabled(enabled) }
+            showToast(if (enabled) "Web Night Filter ON" else "Web Night Filter OFF")
+        }
+    }
+
+    fun toggleWebDarkFilter() {
+        setWebDarkFilterEnabled(!uiState.value.preferences.webDarkFilterEnabled)
+    }
+
+    fun setFullscreenBrowsingEnabled(enabled: Boolean) {
+        val writeVer = ++fullscreenWriteVersion
+        _fullscreenOverride.value = enabled
+        if (_session.value.isBrowserOpen) {
+            _session.update {
+                it.copy(
+                    isTopBarVisible = !enabled,
+                    isFindBarVisible = if (enabled) false else it.isFindBarVisible
+                )
+            }
+        }
+        viewModelScope.launch {
+            runCatching { repository.setFullscreenBrowsingEnabled(enabled) }
+            if (fullscreenWriteVersion == writeVer) {
+                _fullscreenOverride.value = null
+            }
+            showToast(if (enabled) "Full Screen Browsing ON" else "Full Screen Browsing OFF")
+        }
+    }
+
+    fun toggleFullscreenBrowsing() {
+        setFullscreenBrowsingEnabled(!uiState.value.preferences.fullscreenBrowsingEnabled)
     }
 
     fun dismissWelcomeScreen() {
@@ -1319,11 +1685,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun startVpnService(region: VpnRegion = uiState.value.preferences.vpnRegion) {
+    fun setVpnDnsFilterEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching { repository.setVpnDnsFilterEnabled(enabled) }
+            if (uiState.value.vpnStatus.isConnected) {
+                val app = getApplication<Application>()
+                val intent = Intent(app, BrowserVpnService::class.java).apply {
+                    action = BrowserVpnService.ACTION_UPDATE_FILTER
+                    putExtra(BrowserVpnService.EXTRA_DNS_FILTER_ENABLED, enabled)
+                }
+                runCatching { app.startService(intent) }
+            }
+            showToast(if (enabled) "VPN DNS Ad-Firewall ON" else "VPN DNS Ad-Firewall OFF")
+        }
+    }
+
+    fun startVpnService(
+        region: VpnRegion = uiState.value.preferences.vpnRegion,
+        dnsFilterEnabled: Boolean = uiState.value.preferences.vpnDnsFilterEnabled
+    ) {
         val app = getApplication<Application>()
         val intent = Intent(app, BrowserVpnService::class.java).apply {
             action = BrowserVpnService.ACTION_CONNECT
             putExtra(BrowserVpnService.EXTRA_REGION_ID, region.id)
+            putExtra(BrowserVpnService.EXTRA_DNS_FILTER_ENABLED, dnsFilterEnabled)
         }
         runCatching {
             app.startForegroundService(intent)

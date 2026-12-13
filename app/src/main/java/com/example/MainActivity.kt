@@ -25,6 +25,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Rational
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -66,10 +67,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +87,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.HubSection
+import com.example.data.model.SmartOmniboxResolver
 import com.example.ui.BrowserUiState
 import com.example.ui.BrowserViewModel
 import com.example.ui.browser.AutoHidingTopBrowserBar
@@ -139,11 +148,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        val isTvDeviceInitial = runCatching {
+            val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            val configUiMode = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+            val isTvUi = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                configUiMode == Configuration.UI_MODE_TYPE_TELEVISION
+            val isLeanback = packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            val hasTouch = packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+            isTvUi || isLeanback || !hasTouch
+        }.getOrDefault(false)
+        viewModel.registerTvEnvironment(isTvDeviceInitial)
+
         runCatching {
             WindowCompat.setDecorFitsSystemWindows(window, false)
-            val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
-            val isTvDevice = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-            if (isTvDevice) {
+            if (isTvDeviceInitial) {
                 WindowInsetsControllerCompat(window, window.decorView).apply {
                     hide(WindowInsetsCompat.Type.statusBars())
                     systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -166,12 +184,26 @@ class MainActivity : ComponentActivity() {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val isDarkTheme = uiState.preferences.isDarkTheme
             val isPipSupported = remember { isPictureInPictureSupported() }
+            val shouldHideSystemBars = (uiState.isBrowserOpen &&
+                (uiState.preferences.fullscreenBrowsingEnabled || uiState.isFullscreenVideo || !uiState.isTopBarVisible)) ||
+                uiState.activePlayerVideo != null
 
-            LaunchedEffect(isDarkTheme) {
+            LaunchedEffect(isDarkTheme, shouldHideSystemBars, isTvDeviceInitial) {
                 runCatching {
                     WindowInsetsControllerCompat(window, window.decorView).apply {
                         isAppearanceLightStatusBars = !isDarkTheme
                         isAppearanceLightNavigationBars = !isDarkTheme
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        if (shouldHideSystemBars) {
+                            hide(WindowInsetsCompat.Type.systemBars())
+                        } else {
+                            show(WindowInsetsCompat.Type.navigationBars())
+                            if (isTvDeviceInitial) {
+                                hide(WindowInsetsCompat.Type.statusBars())
+                            } else {
+                                show(WindowInsetsCompat.Type.statusBars())
+                            }
+                        }
                     }
                 }
             }
@@ -224,8 +256,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isPictureInPictureSupported(): Boolean {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        return packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     }
 
     private fun shouldAutoEnterPip(uiState: BrowserUiState): Boolean {
@@ -235,7 +266,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildPipParams(uiState: BrowserUiState): PictureInPictureParams? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
         return runCatching {
             val shouldAutoEnter = shouldAutoEnterPip(uiState)
             val builder = PictureInPictureParams.Builder()
@@ -569,6 +599,15 @@ private fun SmartTvBrowserApp(
         uiState.activePlayerVideo != null ||
         uiState.activePdfDownload != null
 
+    BackHandler(
+        enabled = !uiState.isBrowserOpen &&
+            !hasModalOpen &&
+            !uiState.isInPictureInPictureMode &&
+            uiState.activeHubSection != HubSection.HOME
+    ) {
+        viewModel.selectHubSection(HubSection.HOME)
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -584,6 +623,9 @@ private fun SmartTvBrowserApp(
                     activeTabId = uiState.activeTabId,
                     adBlockerEngine = viewModel.adBlockerEngine,
                     adBlockerEnabled = uiState.preferences.adBlockerEnabled,
+                    adBlockLevel = uiState.preferences.adBlockLevel,
+                    cookieBannerBlockEnabled = uiState.preferences.cookieBannerBlockEnabled,
+                    webDarkFilterEnabled = uiState.preferences.webDarkFilterEnabled,
                     secureModeEnabled = uiState.preferences.secureModeEnabled,
                     kidsModeEnabled = uiState.preferences.kidsModeEnabled,
                     userAgentMode = uiState.preferences.userAgentMode,
@@ -604,7 +646,7 @@ private fun SmartTvBrowserApp(
                     onPageFinished = { tabId, url, title, canBack, canFwd ->
                         viewModel.onWebPageFinished(tabId, url, title, canBack, canFwd)
                     },
-                    onAdBlocked = { tabId -> viewModel.onAdBlocked(tabId) },
+                    onAdBlocked = { tabId, host -> viewModel.onAdBlocked(tabId, host) },
                     onPopupBlocked = { url -> viewModel.onPopupBlocked(url) },
                     onKidsBlockedUrl = {
                         viewModel.showToast("Blocked by Kids Safe Mode • Educational allowlist active")
@@ -666,7 +708,10 @@ private fun SmartTvBrowserApp(
                         onToggleIncognito = { viewModel.requestToggleIncognito() },
                         onToggleAdBlocker = { viewModel.toggleAdBlocker() },
                         onOpenVpnDialog = { viewModel.setVpnDialogOpen(true) },
+                        onToggleWebDarkFilter = { viewModel.toggleWebDarkFilter() },
+                        onSelectSuggestion = { viewModel.openSuggestion(it) },
                         onEnterPip = onRequestEnterPip,
+                        onToggleFullscreenBrowsing = { viewModel.toggleFullscreenBrowsing() },
                         onOpenDownloads = { viewModel.selectHubSection(HubSection.DOWNLOADS) },
                         onOpenSettings = { viewModel.setSettingsOpen(true) },
                         onHideBar = { viewModel.setTopBarVisible(false) },
@@ -676,23 +721,44 @@ private fun SmartTvBrowserApp(
                     )
 
                     if (!uiState.isTopBarVisible && !uiState.isFullscreenVideo && !hasModalOpen) {
-                        com.example.ui.components.TvRevealIconButton(
-                            label = "Show Toolbar",
-                            onClick = { viewModel.setTopBarVisible(true) },
-                            containerColor = TheaterSurfaceGlass,
-                            contentColor = CrispWhite,
-                            focusedContainerColor = ElectricCyan,
-                            focusedContentColor = TheaterVoid,
-                            borderColor = SubtleBorder,
-                            focusedBorderColor = CrispWhite,
+                        Box(
                             modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .windowInsetsPadding(WindowInsets.safeDrawing)
-                                .padding(top = 12.dp, end = 16.dp)
-                                .size(48.dp)
-                                .testTag("show_top_bar_button")
+                                .align(Alignment.TopCenter)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                                .padding(top = 4.dp)
+                                .size(width = 72.dp, height = 48.dp)
+                                .focusProperties { canFocus = false }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = { viewModel.setTopBarVisible(true) }
+                                )
+                                .semantics { contentDescription = "Show Toolbar" }
+                                .testTag("show_top_bar_button"),
+                            contentAlignment = Alignment.TopCenter
                         ) {
-                            Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(100))
+                                    .background(TheaterSurfaceGlass.copy(alpha = 0.72f))
+                                    .border(1.dp, SubtleBorder.copy(alpha = 0.65f), RoundedCornerShape(100))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 24.dp, height = 3.dp)
+                                        .background(ElectricCyan.copy(alpha = 0.85f), RoundedCornerShape(2.dp))
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = null,
+                                    tint = CrispWhite.copy(alpha = 0.88f),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -830,6 +896,8 @@ private fun SmartTvBrowserApp(
                     onSelectTab = { viewModel.selectTab(it) },
                     onCloseTab = { viewModel.closeTab(it) },
                     onNewTab = { incognito -> viewModel.openNewTab(incognito = incognito) },
+                    onDuplicateTab = { viewModel.duplicateTab(it) },
+                    onCloseOtherTabs = { viewModel.closeOtherTabs(it) },
                     onReopenClosedTab = { viewModel.reopenLastClosedTab() },
                     onDismiss = { viewModel.setTabSwitcherOpen(false) }
                 )
@@ -847,8 +915,10 @@ private fun SmartTvBrowserApp(
                 VpnControlDialog(
                     vpnStatus = uiState.vpnStatus,
                     selectedRegion = uiState.preferences.vpnRegion,
+                    dnsAdFilterEnabled = uiState.preferences.vpnDnsFilterEnabled,
                     onToggleVpn = { toggleVpnConnection() },
                     onSelectRegion = { viewModel.selectVpnRegion(it) },
+                    onToggleDnsAdFilter = { viewModel.setVpnDnsFilterEnabled(it) },
                     onDismiss = { viewModel.setVpnDialogOpen(false) }
                 )
             }
@@ -859,8 +929,12 @@ private fun SmartTvBrowserApp(
                     hasIncognitoPin = uiState.hasIncognitoPin,
                     onSelectUserAgent = { viewModel.setUserAgentMode(it) },
                     onToggleAdBlocker = { viewModel.setAdBlockerEnabled(it) },
+                    onSelectAdBlockLevel = { viewModel.setAdBlockLevel(it) },
+                    onToggleCookieBannerBlock = { viewModel.setCookieBannerBlockEnabled(it) },
                     onToggleSecureMode = { viewModel.setSecureModeEnabled(it) },
                     onToggleDarkTheme = { viewModel.setDarkTheme(it) },
+                    onToggleWebDarkFilter = { viewModel.setWebDarkFilterEnabled(it) },
+                    onToggleFullscreenBrowsing = { viewModel.setFullscreenBrowsingEnabled(it) },
                     onOpenCompliance = { tab -> viewModel.openComplianceDialog(tab) },
                     onOpenSetIncognitoPin = { viewModel.openSetIncognitoPin() },
                     onClearIncognitoPin = { viewModel.clearIncognitoPin() },
@@ -908,12 +982,19 @@ private fun SmartTvBrowserApp(
             }
 
             if (uiState.isPageInfoOpen) {
+                val activeHost = SmartOmniboxResolver.extractHost(uiState.activeTab.url)
+                val siteAllowlisted = viewModel.adBlockerEngine.isHostAllowlisted(activeHost)
                 PageInfoDialog(
                     tab = uiState.activeTab,
                     isBookmarked = uiState.isCurrentUrlBookmarked,
                     preferences = uiState.preferences,
                     vpnConnected = uiState.vpnStatus.isConnected,
+                    isSiteAdAllowlisted = siteAllowlisted,
+                    onToggleSiteAdBlock = { host -> viewModel.toggleSiteAdBlockAllowlist(host) },
+                    onSetZoomPercent = { pct -> viewModel.setZoomPercentActiveTab(pct) },
                     onToggleBookmark = { viewModel.toggleBookmarkCurrentPage() },
+                    onOpenBookmarks = { viewModel.setBookmarksDrawerOpen(true, 0) },
+                    onOpenHistory = { viewModel.setBookmarksDrawerOpen(true, 1) },
                     onPinQuicklink = { viewModel.pinCurrentPageToQuicklinks() },
                     onCopyUrl = { copyUrlToClipboard(it) },
                     onShareUrl = { url, title -> shareUrlWithChooser(url, title) },

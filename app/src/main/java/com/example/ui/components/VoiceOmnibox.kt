@@ -20,9 +20,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,7 +45,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.OmniboxSuggestion
 import com.example.data.model.SearchEngine
+import com.example.data.model.SmartOmniboxResolver
+import com.example.data.model.SuggestionSource
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
 import com.example.ui.theme.ElectricCyan
@@ -64,7 +71,9 @@ fun VoiceSmartOmnibox(
     onVoiceClick: () -> Unit,
     onOpenEnginePicker: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    suggestions: List<OmniboxSuggestion> = emptyList(),
+    onSelectSuggestion: (OmniboxSuggestion) -> Unit = {}
 ) {
     var inputFocused by remember { mutableStateOf(false) }
     val borderColor by animateColorAsState(
@@ -209,6 +218,75 @@ fun VoiceSmartOmnibox(
                         contentDescription = "Go to URL or search",
                         modifier = Modifier.size(20.dp)
                     )
+                }
+            }
+
+            if (query.isNotBlank() && suggestions.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(TheaterSurface, RoundedCornerShape(12.dp))
+                        .border(1.dp, SubtleBorder, RoundedCornerShape(12.dp))
+                        .padding(6.dp)
+                        .testTag("omnibox_suggestions_list"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    suggestions.take(4).forEachIndexed { idx, suggestion ->
+                        val sourceIcon = when (suggestion.source) {
+                            SuggestionSource.QUICKLINK -> Icons.Default.Star
+                            SuggestionSource.BOOKMARK -> Icons.Default.Bookmark
+                            SuggestionSource.HISTORY -> Icons.Default.History
+                        }
+                        val sourceColor = when (suggestion.source) {
+                            SuggestionSource.QUICKLINK -> GoldAccent
+                            SuggestionSource.BOOKMARK -> GoldAccent
+                            SuggestionSource.HISTORY -> ElectricCyan
+                        }
+                        TvClickSurface(
+                            onClick = { onSelectSuggestion(suggestion) },
+                            shape = RoundedCornerShape(8.dp),
+                            containerColor = TheaterSurfaceElevated,
+                            contentColor = CrispWhite,
+                            focusedContainerColor = ElectricCyan,
+                            focusedContentColor = TheaterVoid,
+                            borderColor = SubtleBorder,
+                            focusedBorderColor = CrispWhite,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("omnibox_suggestion_$idx")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = sourceIcon,
+                                    contentDescription = suggestion.source.label,
+                                    tint = sourceColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = suggestion.title,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = SmartOmniboxResolver.extractHost(suggestion.url).ifBlank { suggestion.url },
+                                    fontSize = 12.sp,
+                                    color = LocalContentColor.current.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

@@ -154,6 +154,8 @@ fun ContentHubStage(
                     onVoiceClick = onStartVoiceSearch,
                     onOpenEnginePicker = onOpenEnginePicker,
                     compact = true,
+                    suggestions = uiState.omniboxSuggestions,
+                    onSelectSuggestion = { onOpenUrl(it.url) },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -242,7 +244,11 @@ fun ContentHubStage(
                     }
 
                     TvRevealIconButton(
-                        label = if (uiState.vpnStatus.isConnected) "VPN ON (${uiState.vpnStatus.activeRegion.label})" else "VPN Shield",
+                        label = if (uiState.vpnStatus.isConnected) {
+                            "VPN ON • ${uiState.vpnStatus.activeRegion.label} (${uiState.vpnStatus.queriesSecured} DNS)"
+                        } else {
+                            "VPN Shield"
+                        },
                         onClick = onOpenVpn,
                         active = uiState.vpnStatus.isConnected,
                         activeColor = EmeraldShield,
@@ -309,6 +315,8 @@ fun ContentHubStage(
                         onSubmit = onSubmitOmnibox,
                         onVoiceClick = onStartVoiceSearch,
                         onOpenEnginePicker = onOpenEnginePicker,
+                        suggestions = uiState.omniboxSuggestions,
+                        onSelectSuggestion = { onOpenUrl(it.url) },
                         modifier = Modifier.weight(1f)
                     )
 
@@ -392,8 +400,17 @@ fun ContentHubStage(
                         )
                     }
                     if (uiState.vpnStatus.isConnected) {
+                        val vpnLabel = buildString {
+                            append("DoH VPN: ${uiState.vpnStatus.activeRegion.label}")
+                            if (uiState.vpnStatus.queriesSecured > 0L) {
+                                append(" • ${uiState.vpnStatus.queriesSecured} DNS")
+                            }
+                            if (uiState.vpnStatus.domainsBlocked > 0L) {
+                                append(" • ${uiState.vpnStatus.domainsBlocked} filtered")
+                            }
+                        }
                         ModeBadgePill(
-                            label = "VPN: ${uiState.vpnStatus.activeRegion.label}",
+                            label = vpnLabel,
                             color = ElectricCyan,
                             icon = Icons.Default.Shield
                         )

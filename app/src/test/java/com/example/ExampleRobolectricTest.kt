@@ -12,11 +12,14 @@ import com.example.data.local.BrowserPreferences
 import com.example.data.local.BrowserPreferencesState
 import com.example.data.local.HistoryEntity
 import com.example.data.local.PinSecurityManager
+import com.example.data.model.AdBlockLevel
 import com.example.data.model.KidsAllowlist
 import com.example.data.model.NewsLanguage
 import com.example.data.model.SearchEngine
 import com.example.data.model.SmartOmniboxResolver
+import com.example.data.model.SuggestionSource
 import com.example.data.model.VideoCategory
+import com.example.data.model.VpnRegion
 import com.example.data.repository.BrowserRepository
 import com.example.data.repository.ContentFeedRepository
 import com.example.ui.BrowserViewModel
@@ -24,13 +27,16 @@ import com.example.ui.PinPromptMode
 import com.example.ui.browser.TabWebCommand
 import com.example.ui.overlays.ComplianceTab
 import com.example.ui.overlays.SUPPORT_EMAIL_ADDRESS
+import com.example.vpn.DnsPacketCodec
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,6 +70,18 @@ class ExampleRobolectricTest {
         assertEquals(
             "http://192.168.1.1:8080/status",
             SmartOmniboxResolver.resolveInput("http://192.168.1.1:8080/status", SearchEngine.GOOGLE, forceHttps = false)
+        )
+        assertEquals(
+            "http://192.168.1.1:8080/status",
+            SmartOmniboxResolver.resolveInput("http://192.168.1.1:8080/status", SearchEngine.GOOGLE, forceHttps = true)
+        )
+        assertEquals(
+            "http://localhost:3000/dashboard",
+            SmartOmniboxResolver.resolveInput("http://localhost:3000/dashboard", SearchEngine.GOOGLE, forceHttps = true)
+        )
+        assertEquals(
+            "http://10.0.0.5:8080",
+            SmartOmniboxResolver.resolveInput("10.0.0.5:8080", SearchEngine.GOOGLE, forceHttps = true)
         )
         assertEquals(
             "https://www.bing.com/search?q=android%20tv%20browser",
@@ -513,15 +531,17 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `theme preference persists dark and light mode and compliance contact matches`() = runBlocking {
+    fun `theme preference persists dark and light mode and compliance contact matches`() {
         assertEquals("yourview.in@gmail.com", SUPPORT_EMAIL_ADDRESS)
         assertTrue(BrowserPreferencesState().isDarkTheme)
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = BrowserPreferences(context)
-        prefs.setDarkTheme(false)
-        assertFalse(prefs.preferencesFlow.first().isDarkTheme)
-        prefs.setDarkTheme(true)
-        assertTrue(prefs.preferencesFlow.first().isDarkTheme)
+        runBlocking {
+            prefs.setDarkTheme(false)
+            assertFalse(prefs.preferencesFlow.first().isDarkTheme)
+            prefs.setDarkTheme(true)
+            assertTrue(prefs.preferencesFlow.first().isDarkTheme)
+        }
 
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = BrowserViewModel(app)
@@ -537,5 +557,360 @@ class ExampleRobolectricTest {
         vm.closeComplianceDialog()
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(vm.uiState.value.activeComplianceTab)
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h720dp-land-television")
+    fun `tv device auto-enables virtual cursor when browsing and persists full screen browsing preference`() {
+        assertTrue(BrowserPreferencesState().fullscreenBrowsingEnabled)
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = BrowserPreferences(context)
+        runBlocking {
+            prefs.setFullscreenBrowsingEnabled(false)
+            assertFalse(prefs.preferencesFlow.first().fullscreenBrowsingEnabled)
+            prefs.setFullscreenBrowsingEnabled(true)
+            assertTrue(prefs.preferencesFlow.first().fullscreenBrowsingEnabled)
+        }
+
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = BrowserViewModel(app)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        vm.openUrlInActiveTab("https://www.google.com/search?q=smart+tv")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.uiState.value.isBrowserOpen)
+        assertFalse(vm.uiState.value.isTopBarVisible)
+        assertTrue("TV browsing should auto-enable virtual cursor", vm.uiState.value.isCursorModeEnabled)
+
+        // User can manually turn cursor mode off and subsequent navigations respect it
+        vm.toggleCursorMode()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.uiState.value.isCursorModeEnabled)
+        vm.openUrlInActiveTab("https://wikipedia.org")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.uiState.value.isCursorModeEnabled)
+
+        // Toggle back on and verify full-screen toggle updates state and hides toolbar cleanly
+        vm.toggleCursorMode()
+        vm.setTopBarVisible(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.uiState.value.isTopBarVisible)
+        vm.setFullscreenBrowsingEnabled(true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.uiState.value.isTopBarVisible)
+
+        // Turning Full Screen Browsing OFF while browsing immediately reveals toolbar & keeps it visible on navigation
+        vm.setFullscreenBrowsingEnabled(false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.uiState.value.isTopBarVisible)
+        vm.openUrlInActiveTab("https://nasa.gov")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.uiState.value.isTopBarVisible)
+        vm.openNewTab("https://khanacademy.org", incognito = false)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.uiState.value.isTopBarVisible)
+
+        // selectTab resets video/fullscreen state and applies fullscreen preference
+        vm.setFullscreenVideo(true)
+        vm.setHtml5VideoPlaying(true)
+        val tabIds = vm.uiState.value.tabs.map { it.id }
+        vm.selectTab(tabIds.first())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(vm.uiState.value.isFullscreenVideo)
+        assertFalse(vm.uiState.value.isHtml5VideoPlaying)
+        assertTrue(vm.uiState.value.isTopBarVisible)
+
+        // Reload clears YouTube guest fallback throttle so sign-in gate can trigger guest mode again
+        val ytUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        vm.openUrlInActiveTab(ytUrl)
+        shadowOf(Looper.getMainLooper()).idle()
+        val ytTabId = vm.uiState.value.activeTabId
+        vm.onYouTubeSignInGate(ytTabId, "dQw4w9WgXcQ")
+        shadowOf(Looper.getMainLooper()).idle()
+        vm.showToast("reset toast")
+        vm.onWebPageFinished(ytTabId, ytUrl, "YouTube", canBack = false, canFwd = false)
+        vm.reloadOrStop()
+        shadowOf(Looper.getMainLooper()).idle()
+        vm.onYouTubeSignInGate(ytTabId, "dQw4w9WgXcQ")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(vm.uiState.value.statusToast?.contains("guest", ignoreCase = true) == true)
+
+        // Restore default fullscreen preference for subsequent Robolectric tests sharing DataStore singleton
+        runBlocking {
+            prefs.setFullscreenBrowsingEnabled(true)
+        }
+    }
+
+    @Test
+    fun `dns packet codec parses ipv4 udp dns queries builds sinkhole answers and verifies round trip`() {
+        val clientIp = byteArrayOf(10, 88, 0, 2)
+        val dnsIp = byteArrayOf(10, 88, 0, 1)
+        val queryPayload = DnsPacketCodec.buildDnsQueryPayload(
+            txId = 0x4A1B,
+            domain = "ads.doubleclick.net",
+            qType = 1
+        )
+        val wrappedQuery = DnsPacketCodec.buildIpv4UdpResponse(
+            srcIp = clientIp,
+            dstIp = dnsIp,
+            srcPort = 54321,
+            dstPort = 53,
+            dnsResponse = queryPayload
+        )
+        val parsed = DnsPacketCodec.parseIpv4UdpDns(wrappedQuery, wrappedQuery.size)
+        assertNotNull(parsed)
+        assertEquals("ads.doubleclick.net", parsed!!.queryDomain)
+        assertEquals(1, parsed.qType)
+        assertEquals(54321, parsed.srcPort)
+        assertEquals(53, parsed.dstPort)
+        assertArrayEquals(clientIp, parsed.srcIp)
+        assertArrayEquals(dnsIp, parsed.dstIp)
+
+        val sinkholeA = DnsPacketCodec.buildSinkholeDnsResponse(parsed.dnsPayload, qType = 1)
+        assertEquals(0x4A.toByte(), sinkholeA[0])
+        assertEquals(0x1B.toByte(), sinkholeA[1])
+        assertEquals(1, sinkholeA[7].toInt() and 0xFF) // ANCOUNT = 1
+        // Last 4 bytes must be 0.0.0.0
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0), sinkholeA.copyOfRange(sinkholeA.size - 4, sinkholeA.size))
+
+        val sinkholeAaaa = DnsPacketCodec.buildSinkholeDnsResponse(
+            DnsPacketCodec.buildDnsQueryPayload(txId = 0x1234, domain = "metrics.example.com", qType = 28),
+            qType = 28
+        )
+        assertEquals(1, sinkholeAaaa[7].toInt() and 0xFF)
+        assertArrayEquals(ByteArray(16), sinkholeAaaa.copyOfRange(sinkholeAaaa.size - 16, sinkholeAaaa.size))
+
+        val sinkholeHttps = DnsPacketCodec.buildSinkholeDnsResponse(
+            DnsPacketCodec.buildDnsQueryPayload(txId = 0x5678, domain = "metrics.example.com", qType = 65),
+            qType = 65
+        )
+        assertEquals(0, sinkholeHttps[7].toInt() and 0xFF)
+
+        val replyPacket = DnsPacketCodec.buildIpv4UdpResponse(
+            srcIp = parsed.dstIp,
+            dstIp = parsed.srcIp,
+            srcPort = 53,
+            dstPort = parsed.srcPort,
+            dnsResponse = sinkholeA
+        )
+        val totalLen = ((replyPacket[2].toInt() and 0xFF) shl 8) or (replyPacket[3].toInt() and 0xFF)
+        assertEquals(replyPacket.size, totalLen)
+        assertEquals(17, replyPacket[9].toInt() and 0xFF)
+        assertEquals(53, ((replyPacket[20].toInt() and 0xFF) shl 8) or (replyPacket[21].toInt() and 0xFF))
+        assertEquals(54321, ((replyPacket[22].toInt() and 0xFF) shl 8) or (replyPacket[23].toInt() and 0xFF))
+    }
+
+    @Test
+    fun `vpn region migrates legacy ids and adblocker enforces strict mode cookie rules and allowlist`() {
+        assertEquals(VpnRegion.ADGUARD_DOH, VpnRegion.fromId("IN_BOM"))
+        assertEquals(VpnRegion.CLOUDFLARE_SEC, VpnRegion.fromId("SG_SIN"))
+        assertEquals(VpnRegion.CLOUDFLARE_SEC, VpnRegion.fromId("DE_FRA"))
+        assertEquals(VpnRegion.QUAD9_THREAT, VpnRegion.fromId("UK_LON"))
+        assertEquals(VpnRegion.GOOGLE_DOH, VpnRegion.fromId("US_SJC"))
+        assertEquals(VpnRegion.ADGUARD_DOH, VpnRegion.fromId("UNKNOWN"))
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val engine = AdBlockerEngine(context)
+        engine.ensureLoaded()
+
+        // Standard mode leaves strict analytics script alone, Strict mode blocks it
+        engine.updateConfig(
+            level = AdBlockLevel.STANDARD,
+            cookieBannerBlockEnabled = true,
+            allowlistedHosts = emptySet()
+        )
+        assertNull(
+            engine.findBlockedHost(
+                requestUrl = "https://connect.facebook.net/en_US/fbevents.js",
+                pageHost = "news.example.org",
+                adBlockerEnabled = true
+            )
+        )
+        assertEquals(
+            "cdn.cookielaw.org",
+            engine.findBlockedHost(
+                requestUrl = "https://cdn.cookielaw.org/scripttemplates/otSDKStub.js",
+                pageHost = "news.example.org",
+                adBlockerEnabled = true
+            )
+        )
+        assertTrue(engine.shouldBlockDnsDomain("ads.doubleclick.net"))
+        assertTrue(engine.shouldBlockDnsDomain("cdn.cookielaw.org"))
+        assertFalse(engine.shouldBlockDnsDomain("r3---sn-abcd.googlevideo.com"))
+
+        engine.updateConfig(
+            level = AdBlockLevel.STRICT,
+            cookieBannerBlockEnabled = false,
+            allowlistedHosts = emptySet()
+        )
+        assertEquals(
+            "connect.facebook.net",
+            engine.findBlockedHost(
+                requestUrl = "https://connect.facebook.net/en_US/fbevents.js",
+                pageHost = "news.example.org",
+                adBlockerEnabled = true
+            )
+        )
+        assertEquals(
+            "news.example.org",
+            engine.findBlockedHost(
+                requestUrl = "https://news.example.org/cdn-cgi/rum?foo=1",
+                pageHost = "news.example.org",
+                adBlockerEnabled = true
+            )
+        )
+        assertNull(
+            engine.findBlockedHost(
+                requestUrl = "https://cdn.cookielaw.org/scripttemplates/otSDKStub.js",
+                pageHost = "news.example.org",
+                adBlockerEnabled = true
+            )
+        )
+
+        // Allowlisting a host bypasses both network blocking and cosmetic ad CSS JS
+        engine.updateConfig(
+            level = AdBlockLevel.STRICT,
+            cookieBannerBlockEnabled = true,
+            allowlistedHosts = setOf("news.example.org")
+        )
+        assertTrue(engine.isHostAllowlisted("www.news.example.org"))
+        assertNull(
+            engine.findBlockedHost(
+                requestUrl = "https://ads.doubleclick.net/pagead.js",
+                pageHost = "www.news.example.org",
+                adBlockerEnabled = true
+            )
+        )
+        assertEquals("", engine.buildCosmeticAdHideJs("news.example.org"))
+        assertTrue(engine.buildCosmeticAdHideJs("youtube.com").contains("__yvAdObserver"))
+
+        // Extended tracking param stripping
+        val stripped = engine.stripTrackingParams(
+            "https://example.org/article?id=99&gbraid=abc&mc_cid=xyz&si=share123",
+            stripEnabled = true
+        )
+        assertTrue(stripped.contains("id=99"))
+        assertFalse(stripped.contains("gbraid"))
+        assertFalse(stripped.contains("mc_cid"))
+        assertFalse(stripped.contains("si="))
+
+        // Web Night Filter scripts keep expected style ID
+        assertTrue(AdBlockerEngine.WEB_DARK_FILTER_JS.contains("__yv_web_dark_filter"))
+        assertTrue(AdBlockerEngine.WEB_DARK_FILTER_REMOVE_JS.contains("__yv_web_dark_filter"))
+    }
+
+    @Test
+    fun `view model handles omnibox suggestions duplicate close other tabs per site ad counters and web night filter`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = BrowserPreferences(app)
+        val vm = BrowserViewModel(app)
+        try {
+            shadowOf(Looper.getMainLooper()).idle()
+
+            fun waitUntilMain(condition: () -> Boolean) {
+                var attempts = 0
+                while (!condition() && attempts < 50) {
+                    Thread.sleep(30)
+                    shadowOf(Looper.getMainLooper()).idle()
+                    attempts++
+                }
+            }
+
+            // Seed bookmark so omnibox autocomplete has deterministic match
+            vm.saveBookmark("Space Portal", "https://spaceplace.nasa.gov")
+            waitUntilMain { vm.uiState.value.bookmarks.any { it.url.contains("spaceplace.nasa.gov") } }
+            assertTrue(vm.uiState.value.bookmarks.any { it.url.contains("spaceplace.nasa.gov") })
+
+            vm.updateOmniboxInput("space")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(
+                vm.uiState.value.omniboxSuggestions.any {
+                    it.url.contains("spaceplace.nasa.gov") &&
+                        (it.source == SuggestionSource.BOOKMARK || it.source == SuggestionSource.QUICKLINK)
+                }
+            )
+
+            // Open suggestion and verify ad counters + host-change reset
+            vm.openSuggestion(vm.uiState.value.omniboxSuggestions.first { it.url.contains("spaceplace.nasa.gov") })
+            shadowOf(Looper.getMainLooper()).idle()
+            val tab1 = vm.uiState.value.activeTabId
+            vm.onAdBlocked(tab1, "ads.doubleclick.net")
+            vm.onAdBlocked(tab1, "ads.doubleclick.net")
+            vm.onAdBlocked(tab1, "analytics.example.net")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(3, vm.uiState.value.activeTab.blockedCount)
+            assertEquals(2, vm.uiState.value.activeTab.blockedDomainCounts["ads.doubleclick.net"])
+            assertEquals(1, vm.uiState.value.activeTab.blockedDomainCounts["analytics.example.net"])
+
+            // Same host navigation preserves counters; different host resets them
+            vm.onWebPageStarted(tab1, "https://spaceplace.nasa.gov/solar-system")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(3, vm.uiState.value.activeTab.blockedCount)
+            vm.onWebPageStarted(tab1, "https://en.wikipedia.org/wiki/Moon")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, vm.uiState.value.activeTab.blockedCount)
+            assertTrue(vm.uiState.value.activeTab.blockedDomainCounts.isEmpty())
+
+            // Couch Zoom presets
+            vm.setZoomPercentActiveTab(125)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(125, vm.uiState.value.activeTab.zoomPercent)
+
+            // Web Night Filter emits ApplyWebDarkFilter command immediately & updates preferences
+            val darkCmd = runBlocking {
+                val deferred = async(start = CoroutineStart.UNDISPATCHED) {
+                    withTimeout(3_000L) {
+                        vm.webCommands.first { it is TabWebCommand.ApplyWebDarkFilter } as TabWebCommand.ApplyWebDarkFilter
+                    }
+                }
+                vm.setWebDarkFilterEnabled(true)
+                deferred.await()
+            }
+            assertTrue(darkCmd.enabled)
+            waitUntilMain { vm.uiState.value.preferences.webDarkFilterEnabled }
+            assertTrue(vm.uiState.value.preferences.webDarkFilterEnabled)
+
+            // AdBlock level & per-site whitelist toggle
+            vm.setAdBlockLevel(AdBlockLevel.STRICT)
+            waitUntilMain { vm.uiState.value.preferences.adBlockLevel == AdBlockLevel.STRICT }
+            assertEquals(AdBlockLevel.STRICT, vm.uiState.value.preferences.adBlockLevel)
+
+            vm.toggleSiteAdBlockAllowlist("en.wikipedia.org")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(vm.adBlockerEngine.isHostAllowlisted("en.wikipedia.org"))
+            vm.toggleSiteAdBlockAllowlist("en.wikipedia.org")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(vm.adBlockerEngine.isHostAllowlisted("en.wikipedia.org"))
+
+            // Duplicate tab and close other tabs
+            val countBeforeDup = vm.uiState.value.tabs.size
+            vm.duplicateTab(tab1)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(countBeforeDup + 1, vm.uiState.value.tabs.size)
+            val duplicatedTabId = vm.uiState.value.activeTabId
+            assertEquals(125, vm.uiState.value.activeTab.zoomPercent)
+
+            vm.closeOtherTabs(duplicatedTabId)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, vm.uiState.value.tabs.size)
+            assertEquals(duplicatedTabId, vm.uiState.value.activeTabId)
+
+            // Incognito hides history omnibox suggestions
+            vm.openNewTab("https://example.org", incognito = true)
+            vm.updateOmniboxInput("space")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(vm.uiState.value.isIncognitoMode)
+            assertTrue(vm.uiState.value.omniboxSuggestions.none { it.source == SuggestionSource.HISTORY })
+        } finally {
+            runBlocking {
+                prefs.setAdBlockLevel(AdBlockLevel.STANDARD)
+                prefs.setCookieBannerBlockEnabled(true)
+                prefs.setWebDarkFilterEnabled(false)
+                prefs.setAdBlockerEnabled(true)
+                prefs.setHostAdAllowlisted("en.wikipedia.org", false)
+                prefs.setVpnDnsFilterEnabled(true)
+                prefs.setFullscreenBrowsingEnabled(true)
+            }
+        }
     }
 }

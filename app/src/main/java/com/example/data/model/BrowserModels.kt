@@ -140,22 +140,90 @@ enum class NewsLanguage(
     }
 }
 
+enum class AdBlockLevel(
+    val id: String,
+    val label: String,
+    val description: String
+) {
+    STANDARD(
+        id = "STANDARD",
+        label = "Standard",
+        description = "Blocks ad networks, popups & tracking params without breaking sites"
+    ),
+    STRICT(
+        id = "STRICT",
+        label = "Strict",
+        description = "Also blocks analytics scripts, beacons, pixels & social trackers"
+    );
+
+    companion object {
+        fun fromId(id: String?): AdBlockLevel = entries.firstOrNull { it.id == id } ?: STANDARD
+    }
+}
+
 enum class VpnRegion(
     val id: String,
     val label: String,
-    val endpointIp: String,
+    val dohHost: String,
+    val dohUrl: String,
+    val fallbackDnsIp: String,
     val pingHint: String
 ) {
-    INDIA_MUMBAI("IN_BOM", "India • Mumbai", "10.88.10.2", "18 ms"),
-    SINGAPORE("SG_SIN", "Singapore", "10.88.20.2", "44 ms"),
-    UK_LONDON("UK_LON", "United Kingdom", "10.88.30.2", "124 ms"),
-    GERMANY_FRA("DE_FRA", "Germany • Frankfurt", "10.88.40.2", "132 ms"),
-    US_WEST("US_SJC", "United States • West", "10.88.50.2", "185 ms");
+    ADGUARD_DOH(
+        id = "ADGUARD_DOH",
+        label = "AdGuard Ad-Block DoH",
+        dohHost = "dns.adguard-dns.com",
+        dohUrl = "https://dns.adguard-dns.com/dns-query",
+        fallbackDnsIp = "94.140.14.14",
+        pingHint = "Encrypted DoH + Ad Filter"
+    ),
+    CLOUDFLARE_SEC(
+        id = "CLOUDFLARE_SEC",
+        label = "Cloudflare Malware Shield",
+        dohHost = "security.cloudflare-dns.com",
+        dohUrl = "https://security.cloudflare-dns.com/dns-query",
+        fallbackDnsIp = "1.1.1.2",
+        pingHint = "1.1.1.2 • Malware Block"
+    ),
+    QUAD9_THREAT(
+        id = "QUAD9_THREAT",
+        label = "Quad9 Threat Shield",
+        dohHost = "dns.quad9.net",
+        dohUrl = "https://dns.quad9.net/dns-query",
+        fallbackDnsIp = "9.9.9.9",
+        pingHint = "9.9.9.9 • Threat Intel"
+    ),
+    GOOGLE_DOH(
+        id = "GOOGLE_DOH",
+        label = "Google Public DoH",
+        dohHost = "dns.google",
+        dohUrl = "https://dns.google/dns-query",
+        fallbackDnsIp = "8.8.8.8",
+        pingHint = "8.8.8.8 • Fast Anycast"
+    );
 
     companion object {
-        fun fromId(id: String?): VpnRegion = entries.firstOrNull { it.id == id } ?: INDIA_MUMBAI
+        fun fromId(id: String?): VpnRegion = when (id) {
+            "IN_BOM", "ADGUARD_DOH" -> ADGUARD_DOH
+            "SG_SIN", "DE_FRA", "CLOUDFLARE_SEC" -> CLOUDFLARE_SEC
+            "UK_LON", "QUAD9_THREAT" -> QUAD9_THREAT
+            "US_SJC", "GOOGLE_DOH" -> GOOGLE_DOH
+            else -> entries.firstOrNull { it.id == id } ?: ADGUARD_DOH
+        }
     }
 }
+
+enum class SuggestionSource(val label: String) {
+    QUICKLINK("Quicklink"),
+    BOOKMARK("Bookmark"),
+    HISTORY("History")
+}
+
+data class OmniboxSuggestion(
+    val title: String,
+    val url: String,
+    val source: SuggestionSource
+)
 
 data class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
@@ -167,6 +235,7 @@ data class BrowserTab(
     val isLoading: Boolean = false,
     val loadProgress: Int = 0,
     val blockedCount: Int = 0,
+    val blockedDomainCounts: Map<String, Int> = emptyMap(),
     val zoomPercent: Int = 100
 )
 
@@ -252,6 +321,24 @@ object SmartOmniboxResolver {
         "^(localhost(:\\d+)?|\\d{1,3}(\\.\\d{1,3}){3}(:\\d+)?|([a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,}(:\\d+)?)(/.*)?$"
     )
 
+    fun isLocalOrPrivateHost(rawHost: String): Boolean {
+        val host = rawHost.lowercase().trim().trim('[', ']')
+        if (host.isEmpty()) return false
+        if (host == "localhost" || host == "::1" || host == "0.0.0.0" || host.endsWith(".local")) {
+            return true
+        }
+        val octets = host.split('.')
+        if (octets.size == 4 && octets.all { part -> part.toIntOrNull()?.let { it in 0..255 } == true }) {
+            val first = octets[0].toInt()
+            val second = octets[1].toInt()
+            return first == 127 ||
+                first == 10 ||
+                (first == 192 && second == 168) ||
+                (first == 172 && second in 16..31)
+        }
+        return false
+    }
+
     fun resolveInput(
         rawInput: String,
         searchEngine: SearchEngine,
@@ -261,7 +348,12 @@ object SmartOmniboxResolver {
         if (trimmed.isEmpty()) return ""
 
         if (trimmed.startsWith("http://", ignoreCase = true)) {
-            return if (forceHttps) "https://" + trimmed.substring(7) else trimmed
+            val host = extractHost(trimmed)
+            return if (forceHttps && !isLocalOrPrivateHost(host)) {
+                "https://" + trimmed.substring(7)
+            } else {
+                trimmed
+            }
         }
         if (trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("about:", ignoreCase = true)
@@ -272,7 +364,8 @@ object SmartOmniboxResolver {
         if (!trimmed.contains(' ') &&
             (domainRegex.matches(trimmed) || Patterns.WEB_URL.matcher(trimmed).matches())
         ) {
-            return "https://$trimmed"
+            val host = extractHost("http://$trimmed")
+            return if (isLocalOrPrivateHost(host)) "http://$trimmed" else "https://$trimmed"
         }
 
         return searchEngine.buildSearchUrl(trimmed)
@@ -280,7 +373,7 @@ object SmartOmniboxResolver {
 
     fun upgradeToHttpsIfNeeded(url: String, secureMode: Boolean): String {
         if (!secureMode) return url
-        return if (url.startsWith("http://", ignoreCase = true)) {
+        return if (url.startsWith("http://", ignoreCase = true) && !isLocalOrPrivateHost(extractHost(url))) {
             "https://" + url.substring(7)
         } else {
             url

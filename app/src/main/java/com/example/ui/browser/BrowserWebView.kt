@@ -7,6 +7,8 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Message
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -25,7 +27,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,6 +56,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +67,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -86,12 +94,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Text
 import com.example.adblock.AdBlockerEngine
+import com.example.data.model.AdBlockLevel
 import com.example.data.model.BrowserTab
 import com.example.data.model.KidsAllowlist
 import com.example.data.model.SmartOmniboxResolver
 import com.example.data.model.UserAgentMode
 import com.example.data.model.WebLoadFailure
 import com.example.data.model.WebSafetyAlert
+import java.util.concurrent.atomic.AtomicReference
 import com.example.ui.components.TvClickButton
 import com.example.ui.theme.CoralDanger
 import com.example.ui.theme.CrispWhite
@@ -126,9 +136,40 @@ sealed interface TabWebCommand {
     data class CancelPendingSsl(val tabId: String) : TabWebCommand
     data class PlayYouTubeGuest(val tabId: String, val videoId: String) : TabWebCommand
     data class ToggleVideoPlayPause(val tabId: String) : TabWebCommand
+    data class SyncSettingsAndReload(
+        val tabId: String,
+        val userAgentMode: UserAgentMode,
+        val secureModeEnabled: Boolean,
+        val adBlockerEnabled: Boolean
+    ) : TabWebCommand
+    data class ApplyWebDarkFilter(val tabId: String, val enabled: Boolean) : TabWebCommand
     data class CloseTab(val tabId: String) : TabWebCommand
     data class WipeIncognitoData(val tabIds: List<String>) : TabWebCommand
     data object ClearAllWebCache : TabWebCommand
+}
+
+/**
+ * WebView subclass that cooperates with TV D-pad and virtual cursor navigation
+ * so HTML search inputs never trap directional keys.
+ */
+private class TvAwareWebView(context: android.content.Context) : WebView(context) {
+    var cursorActive: Boolean = false
+    var keyEventInterceptor: ((AndroidKeyEvent) -> Boolean)? = null
+    var onDpadDownInPage: ((WebView) -> Unit)? = null
+
+    override fun dispatchKeyEvent(event: AndroidKeyEvent): Boolean {
+        if (keyEventInterceptor?.invoke(event) == true) {
+            return true
+        }
+        val handled = super.dispatchKeyEvent(event)
+        if (!cursorActive &&
+            event.action == AndroidKeyEvent.ACTION_DOWN &&
+            event.keyCode == AndroidKeyEvent.KEYCODE_DPAD_DOWN
+        ) {
+            onDpadDownInPage?.invoke(this)
+        }
+        return handled
+    }
 }
 
 private class YvMediaBridge(
@@ -319,6 +360,9 @@ fun MultiTabWebViewStage(
     activeTabId: String,
     adBlockerEngine: AdBlockerEngine,
     adBlockerEnabled: Boolean,
+    adBlockLevel: AdBlockLevel,
+    cookieBannerBlockEnabled: Boolean,
+    webDarkFilterEnabled: Boolean,
     secureModeEnabled: Boolean,
     kidsModeEnabled: Boolean,
     userAgentMode: UserAgentMode,
@@ -337,7 +381,7 @@ fun MultiTabWebViewStage(
     onPageStarted: (tabId: String, url: String) -> Unit,
     onPageProgress: (tabId: String, progress: Int) -> Unit,
     onPageFinished: (tabId: String, url: String, title: String, canBack: Boolean, canFwd: Boolean) -> Unit,
-    onAdBlocked: (tabId: String) -> Unit,
+    onAdBlocked: (tabId: String, blockedHost: String) -> Unit,
     onPopupBlocked: (String) -> Unit,
     onKidsBlockedUrl: (String) -> Unit,
     onFindResultsUpdated: (tabId: String, activeOrdinal: Int, totalMatches: Int) -> Unit,
@@ -353,14 +397,26 @@ fun MultiTabWebViewStage(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    val currentAdBlock by rememberUpdatedState(adBlockerEnabled)
-    val currentSecure by rememberUpdatedState(secureModeEnabled)
-    val currentKidsMode by rememberUpdatedState(kidsModeEnabled)
+    val adBlockAtomic = remember { AtomicBoolean(adBlockerEnabled) }
+    val adBlockLevelAtomic = remember { AtomicReference(adBlockLevel) }
+    val cookieBannerAtomic = remember { AtomicBoolean(cookieBannerBlockEnabled) }
+    val webDarkAtomic = remember { AtomicBoolean(webDarkFilterEnabled) }
+    val secureAtomic = remember { AtomicBoolean(secureModeEnabled) }
+    val kidsAtomic = remember { AtomicBoolean(kidsModeEnabled) }
+    SideEffect {
+        adBlockAtomic.set(adBlockerEnabled)
+        adBlockLevelAtomic.set(adBlockLevel)
+        cookieBannerAtomic.set(cookieBannerBlockEnabled)
+        webDarkAtomic.set(webDarkFilterEnabled)
+        secureAtomic.set(secureModeEnabled)
+        kidsAtomic.set(kidsModeEnabled)
+    }
+
     val currentUa by rememberUpdatedState(userAgentMode)
     val currentTabs by rememberUpdatedState(tabs)
 
     val webViewPool = remember { mutableStateMapOf<String, WebView>() }
-    val pageHosts = remember { mutableStateMapOf<String, String>() }
+    val pageHosts = remember { ConcurrentHashMap<String, String>() }
     val guestVideoUrls = remember { mutableStateMapOf<String, String>() }
     val pendingSslHandlers = remember { mutableMapOf<String, SslErrorHandler>() }
 
@@ -380,8 +436,9 @@ fun MultiTabWebViewStage(
     val webFocusRequester = remember { FocusRequester() }
 
     fun prepareSafeUrl(rawUrl: String): String {
-        val upgraded = SmartOmniboxResolver.upgradeToHttpsIfNeeded(rawUrl, currentSecure)
-        return adBlockerEngine.stripTrackingParams(upgraded, currentSecure)
+        val secure = secureAtomic.get()
+        val upgraded = SmartOmniboxResolver.upgradeToHttpsIfNeeded(rawUrl, secure)
+        return adBlockerEngine.stripTrackingParams(upgraded, secure)
     }
 
     fun sslErrorLabel(error: SslError?): String {
@@ -397,7 +454,7 @@ fun MultiTabWebViewStage(
 
     fun createWebViewForTab(tab: BrowserTab): WebView? {
         return runCatching {
-            WebView(context).apply {
+            TvAwareWebView(context).apply {
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
@@ -421,7 +478,7 @@ fun MultiTabWebViewStage(
                     allowFileAccess = false
                     allowContentAccess = false
                     safeBrowsingEnabled = true
-                    mixedContentMode = if (currentSecure) {
+                    mixedContentMode = if (secureAtomic.get()) {
                         WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     } else {
                         WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -438,7 +495,7 @@ fun MultiTabWebViewStage(
                     val initialHost = SmartOmniboxResolver.extractHost(tab.url)
                     cookieManager.setAcceptThirdPartyCookies(
                         this,
-                        !currentSecure || AdBlockerEngine.isMediaStreamingHost(initialHost)
+                        !secureAtomic.get() || AdBlockerEngine.isMediaStreamingHost(initialHost)
                     )
                     if (initialHost == "youtube.com" || initialHost.endsWith(".youtube.com")) {
                         val existing = cookieManager.getCookie("https://www.youtube.com").orEmpty()
@@ -523,21 +580,42 @@ fun MultiTabWebViewStage(
                         guestVideoUrls.remove(tab.id)
                     }
                     val safeUrl = resolveEffectiveTabUrl(tab.id, raw)
+                    if (kidsAtomic.get() &&
+                        safeUrl.isNotBlank() &&
+                        !safeUrl.startsWith("about:", ignoreCase = true) &&
+                        !KidsAllowlist.isUrlAllowed(safeUrl)
+                    ) {
+                        view?.stopLoading()
+                        view?.loadUrl("about:blank")
+                        post { onKidsBlockedUrl(safeUrl) }
+                        return
+                    }
                     val host = SmartOmniboxResolver.extractHost(safeUrl)
                     pageHosts[tab.id] = host
                     val isStreaming = AdBlockerEngine.isMediaStreamingHost(host)
+                    val isSecure = secureAtomic.get()
                     view?.let {
                         runCatching {
-                            CookieManager.getInstance().setAcceptThirdPartyCookies(it, !currentSecure || isStreaming)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(it, !isSecure || isStreaming)
                         }
                     }
                     onPageStarted(tab.id, safeUrl)
                     onHtml5VideoPlayingChanged(false)
-                    if (currentSecure && !isStreaming) {
+                    if (isSecure && !isStreaming) {
                         view?.evaluateJavascript(AdBlockerEngine.ANTI_FINGERPRINTING_JS, null)
                     }
-                    if (currentAdBlock) {
-                        view?.evaluateJavascript(AdBlockerEngine.COSMETIC_AD_HIDE_JS, null)
+                    if (adBlockAtomic.get()) {
+                        val cosmeticJs = adBlockerEngine.buildCosmeticAdHideJs(
+                            pageHost = host,
+                            blockCookieBanners = cookieBannerAtomic.get(),
+                            strictMode = adBlockLevelAtomic.get() == AdBlockLevel.STRICT
+                        )
+                        if (cosmeticJs.isNotBlank()) {
+                            view?.evaluateJavascript(cosmeticJs, null)
+                        }
+                    }
+                    if (webDarkAtomic.get()) {
+                        view?.evaluateJavascript(AdBlockerEngine.WEB_DARK_FILTER_JS, null)
                     }
                     val isYouTubeHost = host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
                     if (isYouTubeHost) {
@@ -547,14 +625,36 @@ fun MultiTabWebViewStage(
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     val safeUrl = resolveEffectiveTabUrl(tab.id, url)
+                    if (kidsAtomic.get() &&
+                        safeUrl.isNotBlank() &&
+                        !safeUrl.startsWith("about:", ignoreCase = true) &&
+                        !KidsAllowlist.isUrlAllowed(safeUrl)
+                    ) {
+                        view?.stopLoading()
+                        view?.loadUrl("about:blank")
+                        post { onKidsBlockedUrl(safeUrl) }
+                        return
+                    }
                     val host = SmartOmniboxResolver.extractHost(safeUrl)
                     pageHosts[tab.id] = host
                     val isStreaming = AdBlockerEngine.isMediaStreamingHost(host)
-                    if (currentSecure && !isStreaming) {
+                    if (secureAtomic.get() && !isStreaming) {
                         view?.evaluateJavascript(AdBlockerEngine.ANTI_FINGERPRINTING_JS, null)
                     }
-                    if (currentAdBlock) {
-                        view?.evaluateJavascript(AdBlockerEngine.COSMETIC_AD_HIDE_JS, null)
+                    if (adBlockAtomic.get()) {
+                        val cosmeticJs = adBlockerEngine.buildCosmeticAdHideJs(
+                            pageHost = host,
+                            blockCookieBanners = cookieBannerAtomic.get(),
+                            strictMode = adBlockLevelAtomic.get() == AdBlockLevel.STRICT
+                        )
+                        if (cosmeticJs.isNotBlank()) {
+                            view?.evaluateJavascript(cosmeticJs, null)
+                        }
+                    }
+                    if (webDarkAtomic.get()) {
+                        view?.evaluateJavascript(AdBlockerEngine.WEB_DARK_FILTER_JS, null)
+                    } else {
+                        view?.evaluateJavascript(AdBlockerEngine.WEB_DARK_FILTER_REMOVE_JS, null)
                     }
                     view?.evaluateJavascript(HTML5_VIDEO_OBSERVER_JS, null)
                     val isYouTubeHost = host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
@@ -573,10 +673,11 @@ fun MultiTabWebViewStage(
                 override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                     super.doUpdateVisitedHistory(view, url, isReload)
                     val safeUrl = resolveEffectiveTabUrl(tab.id, url)
-                    if (safeUrl.isBlank() || safeUrl.startsWith("about:")) return
-                    if (currentKidsMode && !KidsAllowlist.isUrlAllowed(safeUrl)) {
+                    if (safeUrl.isBlank() || safeUrl.startsWith("about:", ignoreCase = true)) return
+                    if (kidsAtomic.get() && !KidsAllowlist.isUrlAllowed(safeUrl)) {
                         view?.stopLoading()
-                        onKidsBlockedUrl(safeUrl)
+                        view?.loadUrl("about:blank")
+                        post { onKidsBlockedUrl(safeUrl) }
                         return
                     }
                     val host = SmartOmniboxResolver.extractHost(safeUrl)
@@ -612,9 +713,9 @@ fun MultiTabWebViewStage(
                             return true
                         }
                     }
-                    if (currentKidsMode && !KidsAllowlist.isUrlAllowed(rawUrl)) {
+                    if (kidsAtomic.get() && !KidsAllowlist.isUrlAllowed(rawUrl)) {
                         if (request?.isForMainFrame == true) {
-                            onKidsBlockedUrl(rawUrl)
+                            post { onKidsBlockedUrl(rawUrl) }
                         }
                         return true
                     }
@@ -634,8 +735,9 @@ fun MultiTabWebViewStage(
                 ): WebResourceResponse? {
                     val reqUrl = request?.url?.toString()
                     val host = pageHosts[tab.id].orEmpty()
-                    if (adBlockerEngine.isAdRequest(reqUrl, host, currentAdBlock)) {
-                        post { onAdBlocked(tab.id) }
+                    val matchedBlockedHost = adBlockerEngine.findBlockedHost(reqUrl, host, adBlockAtomic.get())
+                    if (matchedBlockedHost != null) {
+                        post { onAdBlocked(tab.id, matchedBlockedHost) }
                         return adBlockerEngine.createEmptyResponse()
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -657,7 +759,7 @@ fun MultiTabWebViewStage(
                                 url = failingUrl,
                                 reason = sslErrorLabel(error),
                                 isSslWarning = true,
-                                allowUnsafeProceed = !currentSecure
+                                allowUnsafeProceed = !secureAtomic.get()
                             )
                         )
                     }
@@ -669,7 +771,9 @@ fun MultiTabWebViewStage(
                     threatType: Int,
                     callback: SafeBrowsingResponse?
                 ) {
-                    callback?.backToSafety(true)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        callback?.backToSafety(true)
+                    }
                     val target = request?.url?.toString().orEmpty()
                     post {
                         onWebSafetyAlert(
@@ -754,13 +858,13 @@ fun MultiTabWebViewStage(
                     resultMsg: Message?
                 ): Boolean {
                     val hitUrl = view?.hitTestResult?.extra.orEmpty()
-                    if (currentAdBlock) {
+                    if (adBlockAtomic.get()) {
                         onPopupBlocked(hitUrl)
                         return false
                     }
                     if (hitUrl.startsWith("http")) {
                         val safe = prepareSafeUrl(hitUrl)
-                        if (currentKidsMode && !KidsAllowlist.isUrlAllowed(safe)) {
+                        if (kidsAtomic.get() && !KidsAllowlist.isUrlAllowed(safe)) {
                             onKidsBlockedUrl(safe)
                         } else {
                             view?.loadUrl(safe)
@@ -788,7 +892,12 @@ fun MultiTabWebViewStage(
         }
     }
 
-    LaunchedEffect(userAgentMode, secureModeEnabled) {
+    LaunchedEffect(userAgentMode, secureModeEnabled, webDarkFilterEnabled) {
+        val filterJs = if (webDarkFilterEnabled) {
+            AdBlockerEngine.WEB_DARK_FILTER_JS
+        } else {
+            AdBlockerEngine.WEB_DARK_FILTER_REMOVE_JS
+        }
         webViewPool.values.forEach { wv ->
             runCatching {
                 if (wv.settings.userAgentString != userAgentMode.userAgentString) {
@@ -801,6 +910,7 @@ fun MultiTabWebViewStage(
                 }
                 val isStreaming = AdBlockerEngine.isMediaStreamingHost(SmartOmniboxResolver.extractHost(wv.url))
                 CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !secureModeEnabled || isStreaming)
+                wv.evaluateJavascript(filterJs, null)
             }
         }
     }
@@ -816,7 +926,7 @@ fun MultiTabWebViewStage(
                         webViewPool[cmd.tabId] = it
                     }
                     val safeUrl = prepareSafeUrl(cmd.url)
-                    if (currentKidsMode && !KidsAllowlist.isUrlAllowed(safeUrl)) {
+                    if (kidsAtomic.get() && !KidsAllowlist.isUrlAllowed(safeUrl)) {
                         onKidsBlockedUrl(safeUrl)
                     } else {
                         wv?.loadUrl(safeUrl)
@@ -890,6 +1000,39 @@ fun MultiTabWebViewStage(
                         null
                     )
                 }
+                is TabWebCommand.SyncSettingsAndReload -> {
+                    adBlockAtomic.set(cmd.adBlockerEnabled)
+                    secureAtomic.set(cmd.secureModeEnabled)
+                    webViewPool[cmd.tabId]?.let { wv ->
+                        runCatching {
+                            if (wv.settings.userAgentString != cmd.userAgentMode.userAgentString) {
+                                wv.settings.userAgentString = cmd.userAgentMode.userAgentString
+                            }
+                            wv.settings.mixedContentMode = if (cmd.secureModeEnabled) {
+                                WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            } else {
+                                WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            }
+                            val isStreaming = AdBlockerEngine.isMediaStreamingHost(
+                                SmartOmniboxResolver.extractHost(wv.url)
+                            )
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(
+                                wv,
+                                !cmd.secureModeEnabled || isStreaming
+                            )
+                        }
+                        wv.reload()
+                    }
+                }
+                is TabWebCommand.ApplyWebDarkFilter -> {
+                    webDarkAtomic.set(cmd.enabled)
+                    val js = if (cmd.enabled) {
+                        AdBlockerEngine.WEB_DARK_FILTER_JS
+                    } else {
+                        AdBlockerEngine.WEB_DARK_FILTER_REMOVE_JS
+                    }
+                    webViewPool[cmd.tabId]?.evaluateJavascript(js, null)
+                }
                 is TabWebCommand.CloseTab -> {
                     val wasIncognito = currentTabs.firstOrNull { it.id == cmd.tabId }?.isIncognito == true
                     pendingSslHandlers.remove(cmd.tabId)?.cancel()
@@ -929,9 +1072,7 @@ fun MultiTabWebViewStage(
                         CookieManager.getInstance().removeSessionCookies(null)
                         CookieManager.getInstance().flush()
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        runCatching { WebStorage.getInstance().deleteAllData() }
-                    }
+                    runCatching { WebStorage.getInstance().deleteAllData() }
                 }
                 TabWebCommand.ClearAllWebCache -> {
                     webViewPool.values.forEach { wv ->
@@ -944,9 +1085,7 @@ fun MultiTabWebViewStage(
                         CookieManager.getInstance().removeAllCookies(null)
                         CookieManager.getInstance().flush()
                     }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        runCatching { WebStorage.getInstance().deleteAllData() }
-                    }
+                    runCatching { WebStorage.getInstance().deleteAllData() }
                 }
             }
         }
@@ -972,12 +1111,13 @@ fun MultiTabWebViewStage(
         }
     }
 
-    LaunchedEffect(isCursorModeEnabled, isTopBarVisible, hasModalOpen, activeTabId, isInPictureInPictureMode) {
+    LaunchedEffect(isCursorModeEnabled, isTopBarVisible, hasModalOpen, activeTabId, isInPictureInPictureMode, activeWebView) {
         if (isInPictureInPictureMode) return@LaunchedEffect
         if (isCursorModeEnabled && !isTopBarVisible && !hasModalOpen) {
             runCatching { cursorFocusRequester.requestFocus() }
         } else if (!isCursorModeEnabled && !isTopBarVisible && !hasModalOpen) {
             runCatching { webFocusRequester.requestFocus() }
+            activeWebView?.post { runCatching { activeWebView.requestFocus() } }
         }
     }
 
@@ -990,8 +1130,8 @@ fun MultiTabWebViewStage(
                 customFullscreenCallback = null
                 onFullscreenVideoChanged(false)
             }
-            isCursorModeEnabled -> onToggleCursorMode()
             isTopBarVisible -> onHideTopBar()
+            isCursorModeEnabled -> onToggleCursorMode()
             activeWebView?.canGoBack() == true -> activeWebView.goBack()
             else -> onExitBrowserToHub()
         }
@@ -999,7 +1139,50 @@ fun MultiTabWebViewStage(
 
     var activeDirectionKey by remember { mutableStateOf<Key?>(null) }
     var repeatJob by remember { mutableStateOf<Job?>(null) }
+    var centerLongPressFired by remember { mutableStateOf(false) }
+    var showCursorHint by remember { mutableStateOf(false) }
     val edgeThresholdPx = with(density) { 48.dp.toPx() }
+
+    val currentCursorEnabled by rememberUpdatedState(isCursorModeEnabled)
+    val currentTopBarVisible by rememberUpdatedState(isTopBarVisible)
+    val currentModalOpen by rememberUpdatedState(hasModalOpen)
+    val currentFullscreenView by rememberUpdatedState(customFullscreenView)
+
+    LaunchedEffect(isCursorModeEnabled, isTopBarVisible, hasModalOpen) {
+        if (isCursorModeEnabled && !isTopBarVisible && !hasModalOpen) {
+            showCursorHint = true
+            delay(3500)
+            showCursorHint = false
+        } else {
+            showCursorHint = false
+            activeDirectionKey = null
+            repeatJob?.cancel()
+            repeatJob = null
+        }
+    }
+
+    fun dispatchHover(x: Float, y: Float) {
+        val wv = activeWebView ?: return
+        runCatching {
+            val now = SystemClock.uptimeMillis()
+            val hover = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, x, y, 0).apply {
+                source = InputDevice.SOURCE_MOUSE
+            }
+            try {
+                wv.dispatchGenericMotionEvent(hover)
+            } finally {
+                hover.recycle()
+            }
+        }
+    }
+
+    fun stopHold(key: Key? = null) {
+        if (key == null || activeDirectionKey == key) {
+            activeDirectionKey = null
+            repeatJob?.cancel()
+            repeatJob = null
+        }
+    }
 
     fun stepCursor(key: Key, speedPx: Float) {
         val wv = activeWebView ?: return
@@ -1021,23 +1204,26 @@ fun MultiTabWebViewStage(
             Key.DirectionUp -> {
                 val nextY = cursorY - speedPx
                 if (nextY < edgeThresholdPx) {
-                    if (wv.scrollY > 0) {
+                    if (wv.canScrollVertically(-1) || wv.scrollY > 0) {
                         wv.scrollBy(0, (-speedPx * 1.6f).roundToInt())
-                    } else if (cursorY <= 24f) {
+                    } else if (cursorY <= 14f && nextY <= 8f) {
+                        stopHold(Key.DirectionUp)
                         onShowTopBar()
+                        return
                     }
                 }
                 cursorY = nextY.coerceIn(8f, (containerHeightPx - 8f).coerceAtLeast(8f))
             }
             Key.DirectionDown -> {
                 val nextY = cursorY + speedPx
-                if (nextY > containerHeightPx - edgeThresholdPx) {
+                if (nextY > containerHeightPx - edgeThresholdPx && wv.canScrollVertically(1)) {
                     wv.scrollBy(0, (speedPx * 1.6f).roundToInt())
                 }
                 cursorY = nextY.coerceIn(8f, (containerHeightPx - 8f).coerceAtLeast(8f))
             }
             else -> Unit
         }
+        dispatchHover(cursorX, cursorY)
     }
 
     fun startHold(key: Key) {
@@ -1048,19 +1234,11 @@ fun MultiTabWebViewStage(
         repeatJob = scope.launch {
             delay(150)
             var speed = 18f
-            while (isActive && activeDirectionKey == key) {
+            while (isActive && activeDirectionKey == key && currentCursorEnabled && !currentTopBarVisible && !currentModalOpen) {
                 stepCursor(key, speed)
                 speed = (speed + 3.5f).coerceAtMost(42f)
                 delay(16)
             }
-        }
-    }
-
-    fun stopHold(key: Key) {
-        if (activeDirectionKey == key) {
-            activeDirectionKey = null
-            repeatJob?.cancel()
-            repeatJob = null
         }
     }
 
@@ -1079,6 +1257,17 @@ fun MultiTabWebViewStage(
                 up.recycle()
             }
         }
+        // Keep virtual cursor overlay focused if the tapped element is not an editable field
+        wv.postDelayed({
+            if (!isCursorModeEnabled || isTopBarVisible || hasModalOpen) return@postDelayed
+            wv.evaluateJavascript(
+                "(function(){var a=document.activeElement;if(!a)return '0';var t=(a.tagName||'').toUpperCase();return (t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||a.isContentEditable)?'1':'0';})();"
+            ) { result ->
+                if (result != "\"1\"" && isCursorModeEnabled && !isTopBarVisible && !hasModalOpen) {
+                    runCatching { cursorFocusRequester.requestFocus() }
+                }
+            }
+        }, 120L)
     }
 
     fun inspectLinkAtCursor(x: Float, y: Float) {
@@ -1114,6 +1303,143 @@ fun MultiTabWebViewStage(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    fun handleCursorKey(
+        keyCode: Int,
+        action: Int,
+        repeatCount: Int,
+        fromWebView: Boolean,
+        isCanceled: Boolean = false
+    ): Boolean {
+        val isDown = action == AndroidKeyEvent.ACTION_DOWN
+        val isUp = action == AndroidKeyEvent.ACTION_UP
+        if (!isDown && !isUp) return false
+
+        val composeKey = when (keyCode) {
+            AndroidKeyEvent.KEYCODE_DPAD_UP -> Key.DirectionUp
+            AndroidKeyEvent.KEYCODE_DPAD_DOWN -> Key.DirectionDown
+            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> Key.DirectionLeft
+            AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> Key.DirectionRight
+            else -> null
+        }
+        if (composeKey != null) {
+            if (fromWebView && isDown) {
+                // Reclaim focus from HTML input so cursor never sticks on search boxes
+                activeWebView?.evaluateJavascript(
+                    "if(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/i.test(document.activeElement.tagName)) document.activeElement.blur();",
+                    null
+                )
+                runCatching { cursorFocusRequester.requestFocus() }
+            }
+            if (isDown) startHold(composeKey) else stopHold(composeKey)
+            return true
+        }
+
+        return when (keyCode) {
+            AndroidKeyEvent.KEYCODE_DPAD_CENTER,
+            AndroidKeyEvent.KEYCODE_ENTER,
+            AndroidKeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (isDown) {
+                    if (repeatCount == 0) {
+                        centerLongPressFired = false
+                    } else if (!centerLongPressFired && repeatCount >= 4) {
+                        centerLongPressFired = true
+                        inspectLinkAtCursor(cursorX, cursorY)
+                    }
+                } else if (!centerLongPressFired && !isCanceled) {
+                    dispatchClick(cursorX, cursorY)
+                }
+                true
+            }
+            AndroidKeyEvent.KEYCODE_I -> {
+                if (isDown) inspectLinkAtCursor(cursorX, cursorY)
+                true
+            }
+            AndroidKeyEvent.KEYCODE_MENU,
+            AndroidKeyEvent.KEYCODE_BOOKMARK,
+            AndroidKeyEvent.KEYCODE_F1 -> {
+                if (isDown) {
+                    stopHold()
+                    onShowTopBar()
+                }
+                true
+            }
+            AndroidKeyEvent.KEYCODE_BACK,
+            AndroidKeyEvent.KEYCODE_ESCAPE -> {
+                if (isDown) {
+                    stopHold()
+                } else if (isUp && !isCanceled) {
+                    onToggleCursorMode()
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    LaunchedEffect(activeWebView, isCursorModeEnabled, isTopBarVisible, hasModalOpen, customFullscreenView) {
+        (activeWebView as? TvAwareWebView)?.apply {
+            cursorActive = isCursorModeEnabled && !isTopBarVisible && !hasModalOpen && customFullscreenView == null
+            keyEventInterceptor = { ev ->
+                when {
+                    currentCursorEnabled && !currentTopBarVisible && !currentModalOpen && currentFullscreenView == null ->
+                        handleCursorKey(
+                            ev.keyCode,
+                            ev.action,
+                            ev.repeatCount,
+                            fromWebView = true,
+                            isCanceled = (ev.flags and AndroidKeyEvent.FLAG_CANCELED) != 0
+                        )
+                    !currentCursorEnabled && !currentTopBarVisible && !currentModalOpen && ev.action == AndroidKeyEvent.ACTION_DOWN -> {
+                        when (ev.keyCode) {
+                            AndroidKeyEvent.KEYCODE_MENU,
+                            AndroidKeyEvent.KEYCODE_BOOKMARK,
+                            AndroidKeyEvent.KEYCODE_F1 -> {
+                                onShowTopBar()
+                                true
+                            }
+                            AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                                if (scrollY <= 2) {
+                                    onShowTopBar()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            else -> false
+                        }
+                    }
+                    else -> false
+                }
+            }
+            onDpadDownInPage = { wv ->
+                wv.evaluateJavascript(
+                    """
+                    (function(){
+                      try{
+                        var ae=document.activeElement;
+                        if(!ae)return;
+                        var t=(ae.tagName||'').toUpperCase();
+                        if(t==='INPUT'||t==='TEXTAREA'||ae.getAttribute('role')==='combobox'){
+                          var r=ae.getBoundingClientRect();
+                          var els=document.querySelectorAll('a[href],button,[role="link"],[role="button"],[tabindex]');
+                          for(var i=0;i<els.length;i++){
+                            var el=els[i],lr=el.getBoundingClientRect();
+                            if(lr.width>10&&lr.height>10&&lr.top>r.bottom+4){
+                              ae.blur();
+                              el.focus();
+                              return;
+                            }
+                          }
+                        }
+                      }catch(e){}
+                    })();
+                    """.trimIndent(),
+                    null
+                )
             }
         }
     }
@@ -1169,24 +1495,34 @@ fun MultiTabWebViewStage(
                     .testTag("browser_webview_stage")
                     .focusRequester(webFocusRequester)
                     .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown) {
-                            when (event.key) {
-                                Key.Menu, Key.Bookmark, Key.F1 -> {
-                                    onShowTopBar()
-                                    true
-                                }
-                                Key.DirectionUp -> {
-                                    if (!isCursorModeEnabled && activeWebView.scrollY <= 2) {
+                        val native = event.nativeKeyEvent
+                        when {
+                            isCursorModeEnabled && !isTopBarVisible && !hasModalOpen && customFullscreenView == null ->
+                                handleCursorKey(
+                                    native.keyCode,
+                                    native.action,
+                                    native.repeatCount,
+                                    fromWebView = true,
+                                    isCanceled = (native.flags and AndroidKeyEvent.FLAG_CANCELED) != 0
+                                )
+                            event.type == KeyEventType.KeyDown -> {
+                                when (event.key) {
+                                    Key.Menu, Key.Bookmark, Key.F1 -> {
                                         onShowTopBar()
                                         true
-                                    } else {
-                                        false
                                     }
+                                    Key.DirectionUp -> {
+                                        if (!isCursorModeEnabled && activeWebView.scrollY <= 2) {
+                                            onShowTopBar()
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    else -> false
                                 }
-                                else -> false
                             }
-                        } else {
-                            false
+                            else -> false
                         }
                     }
             )
@@ -1261,8 +1597,6 @@ fun MultiTabWebViewStage(
         }
 
         if (isCursorModeEnabled && !isTopBarVisible && !hasModalOpen && !isInPictureInPictureMode && customFullscreenView == null) {
-            var centerLongPressFired by remember { mutableStateOf(false) }
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1270,39 +1604,14 @@ fun MultiTabWebViewStage(
                     .focusRequester(cursorFocusRequester)
                     .focusable()
                     .onPreviewKeyEvent { event ->
-                        when (event.key) {
-                            Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
-                                if (event.type == KeyEventType.KeyDown) startHold(event.key)
-                                else if (event.type == KeyEventType.KeyUp) stopHold(event.key)
-                                true
-                            }
-                            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
-                                if (event.type == KeyEventType.KeyDown) {
-                                    if (event.nativeKeyEvent.repeatCount == 0) {
-                                        centerLongPressFired = false
-                                    } else if (!centerLongPressFired && event.nativeKeyEvent.repeatCount >= 4) {
-                                        centerLongPressFired = true
-                                        inspectLinkAtCursor(cursorX, cursorY)
-                                    }
-                                } else if (event.type == KeyEventType.KeyUp && !centerLongPressFired) {
-                                    dispatchClick(cursorX, cursorY)
-                                }
-                                true
-                            }
-                            Key.I -> {
-                                if (event.type == KeyEventType.KeyDown) inspectLinkAtCursor(cursorX, cursorY)
-                                true
-                            }
-                            Key.Menu, Key.Bookmark, Key.F1 -> {
-                                if (event.type == KeyEventType.KeyDown) onShowTopBar()
-                                true
-                            }
-                            Key.Back, Key.Escape -> {
-                                if (event.type == KeyEventType.KeyDown) onToggleCursorMode()
-                                true
-                            }
-                            else -> false
-                        }
+                        val native = event.nativeKeyEvent
+                        handleCursorKey(
+                            native.keyCode,
+                            native.action,
+                            native.repeatCount,
+                            fromWebView = false,
+                            isCanceled = (native.flags and AndroidKeyEvent.FLAG_CANCELED) != 0
+                        )
                     }
             ) {
                 var clicking by remember(lastClickTime) { mutableStateOf(false) }
@@ -1343,28 +1652,35 @@ fun MultiTabWebViewStage(
                     drawPath(arrow, color = cursorColor)
                 }
 
-                Row(
+                AnimatedVisibility(
+                    visible = showCursorHint,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(16.dp)
-                        .widthIn(max = 460.dp)
-                        .background(TheaterSurfaceGlass, RoundedCornerShape(12.dp))
-                        .border(1.dp, SubtleBorder, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(10.dp)
-                            .background(ElectricCyan, RoundedCornerShape(5.dp))
-                    )
-                    Text(
-                        text = "Cursor Mode • OK Tap • Hold OK Link Menu • Back Exit",
-                        color = CrispWhite,
-                        maxLines = 1
-                    )
+                            .widthIn(max = 520.dp)
+                            .background(TheaterSurfaceGlass, RoundedCornerShape(12.dp))
+                            .border(1.dp, SubtleBorder, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .background(ElectricCyan, RoundedCornerShape(5.dp))
+                        )
+                        Text(
+                            text = "Cursor Mode • OK Tap • Push Up at top for Menu • Back Exit",
+                            color = CrispWhite,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

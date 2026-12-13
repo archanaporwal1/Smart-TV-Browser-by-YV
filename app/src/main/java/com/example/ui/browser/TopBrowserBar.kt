@@ -27,8 +27,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.CenterFocusWeak
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DesktopWindows
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.OmniboxSuggestion
 import com.example.data.model.SmartOmniboxResolver
 import com.example.data.model.UserAgentMode
 import com.example.ui.BrowserUiState
@@ -121,7 +125,10 @@ fun AutoHidingTopBrowserBar(
     onToggleIncognito: () -> Unit,
     onToggleAdBlocker: () -> Unit,
     onOpenVpnDialog: () -> Unit,
+    onToggleWebDarkFilter: () -> Unit = {},
+    onSelectSuggestion: (OmniboxSuggestion) -> Unit = {},
     onEnterPip: () -> Unit,
+    onToggleFullscreenBrowsing: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenSettings: () -> Unit,
     onHideBar: () -> Unit,
@@ -209,6 +216,8 @@ fun AutoHidingTopBrowserBar(
                         onVoiceClick = onVoiceSearch,
                         onOpenEnginePicker = onOpenEnginePicker,
                         compact = true,
+                        suggestions = uiState.omniboxSuggestions,
+                        onSelectSuggestion = onSelectSuggestion,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -220,6 +229,24 @@ fun AutoHidingTopBrowserBar(
                             activeColor = GoldAccent,
                             onClick = onToggleBookmark,
                             modifier = Modifier.testTag("top_bookmark_button")
+                        )
+
+                        TopToolIcon(
+                            icon = Icons.Default.Bookmarks,
+                            label = "Bookmarks (${uiState.bookmarks.size})",
+                            active = uiState.isBookmarksDrawerOpen && uiState.bookmarksDrawerInitialTab == 0,
+                            activeColor = GoldAccent,
+                            onClick = onOpenBookmarksDrawer,
+                            modifier = Modifier.testTag("top_library_button")
+                        )
+
+                        TopToolIcon(
+                            icon = Icons.Default.History,
+                            label = "History (${uiState.history.size})",
+                            active = uiState.isBookmarksDrawerOpen && uiState.bookmarksDrawerInitialTab == 1,
+                            activeColor = ElectricCyan,
+                            onClick = onOpenHistoryDrawer,
+                            modifier = Modifier.testTag("top_history_button")
                         )
                     }
 
@@ -296,6 +323,24 @@ fun AutoHidingTopBrowserBar(
                             modifier = Modifier.testTag("top_bookmark_button")
                         )
 
+                        TopToolIcon(
+                            icon = Icons.Default.Bookmarks,
+                            label = "Bookmarks (${uiState.bookmarks.size})",
+                            active = uiState.isBookmarksDrawerOpen && uiState.bookmarksDrawerInitialTab == 0,
+                            activeColor = GoldAccent,
+                            onClick = onOpenBookmarksDrawer,
+                            modifier = Modifier.testTag("top_library_button")
+                        )
+
+                        TopToolIcon(
+                            icon = Icons.Default.History,
+                            label = "History (${uiState.history.size})",
+                            active = uiState.isBookmarksDrawerOpen && uiState.bookmarksDrawerInitialTab == 1,
+                            activeColor = ElectricCyan,
+                            onClick = onOpenHistoryDrawer,
+                            modifier = Modifier.testTag("top_history_button")
+                        )
+
                         ToolbarDivider()
                     }
 
@@ -313,7 +358,11 @@ fun AutoHidingTopBrowserBar(
 
                     TopToolIcon(
                         icon = Icons.Default.VpnKey,
-                        label = if (uiState.vpnStatus.isConnected) "VPN ON (${uiState.vpnStatus.activeRegion.label})" else "VPN Shield",
+                        label = if (uiState.vpnStatus.isConnected) {
+                            "VPN ON (${uiState.vpnStatus.activeRegion.label} • ${uiState.vpnStatus.queriesSecured} DNS)"
+                        } else {
+                            "VPN Shield"
+                        },
                         active = uiState.vpnStatus.isConnected,
                         activeColor = EmeraldShield,
                         showActiveDot = true,
@@ -419,23 +468,29 @@ fun AutoHidingTopBrowserBar(
                         )
                     }
 
+                    TopToolIcon(
+                        icon = Icons.Default.Contrast,
+                        label = if (uiState.preferences.webDarkFilterEnabled) "Web Night Filter ON" else "Web Night Filter",
+                        active = uiState.preferences.webDarkFilterEnabled,
+                        activeColor = GoldAccent,
+                        showActiveDot = true,
+                        onClick = onToggleWebDarkFilter,
+                        modifier = Modifier.testTag("top_web_dark_button")
+                    )
+
+                    TopToolIcon(
+                        icon = if (uiState.preferences.fullscreenBrowsingEnabled) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                        label = if (uiState.preferences.fullscreenBrowsingEnabled) "Full Screen ON" else "Full Screen",
+                        active = uiState.preferences.fullscreenBrowsingEnabled,
+                        activeColor = ElectricCyan,
+                        showActiveDot = true,
+                        onClick = onToggleFullscreenBrowsing,
+                        modifier = Modifier.testTag("top_fullscreen_button")
+                    )
+
                     ToolbarDivider()
 
                     // Tools Group
-                    TopToolIcon(
-                        icon = Icons.Default.Bookmarks,
-                        label = "Bookmarks",
-                        onClick = onOpenBookmarksDrawer,
-                        modifier = Modifier.testTag("top_library_button")
-                    )
-
-                    TopToolIcon(
-                        icon = Icons.Default.History,
-                        label = "History",
-                        onClick = onOpenHistoryDrawer,
-                        modifier = Modifier.testTag("top_history_button")
-                    )
-
                     TopToolIcon(
                         icon = Icons.Default.Download,
                         label = "Downloads & PDF",

@@ -24,8 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OndemandVideo
@@ -78,7 +80,12 @@ fun PageInfoDialog(
     isBookmarked: Boolean,
     preferences: BrowserPreferencesState,
     vpnConnected: Boolean,
+    isSiteAdAllowlisted: Boolean = false,
+    onToggleSiteAdBlock: (String) -> Unit = {},
+    onSetZoomPercent: (Int) -> Unit = {},
     onToggleBookmark: () -> Unit,
+    onOpenBookmarks: () -> Unit,
+    onOpenHistory: () -> Unit,
     onPinQuicklink: () -> Unit,
     onCopyUrl: (String) -> Unit,
     onShareUrl: (String, String) -> Unit,
@@ -161,11 +168,93 @@ fun PageInfoDialog(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                InfoPill("AdBlock: ${if (preferences.adBlockerEnabled) "${tab.blockedCount} blocked" else "OFF"}", if (preferences.adBlockerEnabled) EmeraldShield else MutedSlate)
+                val adPillLabel = when {
+                    !preferences.adBlockerEnabled -> "AdBlock: OFF"
+                    isSiteAdAllowlisted -> "AdBlock: Paused on Site"
+                    else -> "AdBlock (${preferences.adBlockLevel.label}): ${tab.blockedCount} blocked"
+                }
+                val adPillColor = if (preferences.adBlockerEnabled && !isSiteAdAllowlisted) EmeraldShield else GoldAccent
+                InfoPill(adPillLabel, adPillColor)
                 InfoPill("Secure Mode: ${if (preferences.secureModeEnabled) "ON" else "OFF"}", if (preferences.secureModeEnabled) EmeraldShield else MutedSlate)
                 InfoPill("Zoom: ${tab.zoomPercent}%", ElectricCyan)
                 if (vpnConnected) {
-                    InfoPill("VPN Shield Active", EmeraldShield)
+                    InfoPill("DoH VPN Active", EmeraldShield)
+                }
+            }
+
+            if (preferences.adBlockerEnabled && host.isNotBlank() && host != "Current Page") {
+                TvClickButton(
+                    onClick = { onToggleSiteAdBlock(host) },
+                    containerColor = if (isSiteAdAllowlisted) EmeraldShield.copy(alpha = 0.2f) else TheaterSurfaceElevated,
+                    contentColor = if (isSiteAdAllowlisted) EmeraldShield else GoldAccent,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("page_info_site_adblock_toggle")
+                ) {
+                    Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = if (isSiteAdAllowlisted) " Re-enable AdBlock on $host" else " Allow Ads on $host (Whitelist)",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (tab.blockedDomainCounts.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(TheaterSurfaceElevated, RoundedCornerShape(12.dp))
+                        .border(1.dp, SubtleBorder, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Trackers Blocked on This Page",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldShield
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        tab.blockedDomainCounts.entries
+                            .sortedByDescending { it.value }
+                            .take(6)
+                            .forEach { (domain, count) ->
+                                InfoPill("$domain ×$count", MutedSlate)
+                            }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Zoom:", fontSize = 13.sp, color = MutedSlate, fontWeight = FontWeight.SemiBold)
+                listOf(85, 100, 125, 150).forEach { pct ->
+                    val selected = tab.zoomPercent == pct
+                    TvClickButton(
+                        onClick = { onSetZoomPercent(pct) },
+                        containerColor = if (selected) ElectricCyan else TheaterSurfaceElevated,
+                        contentColor = if (selected) TheaterVoid else CrispWhite,
+                        focusedContainerColor = CrispWhite,
+                        focusedContentColor = TheaterVoid,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("page_info_zoom_$pct")
+                    ) {
+                        Text("$pct%", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -200,6 +289,32 @@ fun PageInfoDialog(
                 ) {
                     Icon(if (isBookmarked) Icons.Default.Star else Icons.Default.StarOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(if (isBookmarked) " Bookmarked" else " Bookmark", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+                TvClickButton(
+                    onClick = { onDismiss(); onOpenBookmarks() },
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = GoldAccent,
+                    focusedContainerColor = GoldAccent,
+                    focusedContentColor = TheaterVoid,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("page_info_bookmarks_button")
+                ) {
+                    Icon(Icons.Default.Bookmarks, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(" Bookmarks", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
+                TvClickButton(
+                    onClick = { onDismiss(); onOpenHistory() },
+                    containerColor = TheaterSurfaceElevated,
+                    contentColor = ElectricCyan,
+                    focusedContainerColor = ElectricCyan,
+                    focusedContentColor = TheaterVoid,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("page_info_history_button")
+                ) {
+                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(" History", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
                 TvClickButton(
                     onClick = { onPinQuicklink(); onDismiss() },

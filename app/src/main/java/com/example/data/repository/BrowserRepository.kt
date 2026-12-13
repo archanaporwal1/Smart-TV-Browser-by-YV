@@ -8,6 +8,7 @@ import com.example.data.local.DownloadRecordEntity
 import com.example.data.local.HistoryEntity
 import com.example.data.local.PinSecurityManager
 import com.example.data.local.QuicklinkEntity
+import com.example.data.model.AdBlockLevel
 import com.example.data.model.NewsArticle
 import com.example.data.model.NewsLanguage
 import com.example.data.model.SearchEngine
@@ -148,11 +149,17 @@ class BrowserRepository(
     suspend fun setSearchEngine(engine: SearchEngine) = preferences.setSearchEngine(engine)
     suspend fun setUserAgentMode(mode: UserAgentMode) = preferences.setUserAgentMode(mode)
     suspend fun setAdBlockerEnabled(enabled: Boolean) = preferences.setAdBlockerEnabled(enabled)
+    suspend fun setAdBlockLevel(level: AdBlockLevel) = preferences.setAdBlockLevel(level)
+    suspend fun setCookieBannerBlockEnabled(enabled: Boolean) = preferences.setCookieBannerBlockEnabled(enabled)
     suspend fun setSecureModeEnabled(enabled: Boolean) = preferences.setSecureModeEnabled(enabled)
     suspend fun setKidsModeEnabled(enabled: Boolean) = preferences.setKidsModeEnabled(enabled)
     suspend fun setDarkTheme(isDark: Boolean) = preferences.setDarkTheme(isDark)
+    suspend fun setWebDarkFilterEnabled(enabled: Boolean) = preferences.setWebDarkFilterEnabled(enabled)
+    suspend fun setFullscreenBrowsingEnabled(enabled: Boolean) = preferences.setFullscreenBrowsingEnabled(enabled)
     suspend fun setNewsLanguage(language: NewsLanguage) = preferences.setNewsLanguage(language)
     suspend fun setVpnRegion(region: VpnRegion) = preferences.setVpnRegion(region)
+    suspend fun setVpnDnsFilterEnabled(enabled: Boolean) = preferences.setVpnDnsFilterEnabled(enabled)
+    suspend fun setHostAdAllowlisted(host: String, allowlisted: Boolean) = preferences.setHostAdAllowlisted(host, allowlisted)
 
     fun hasIncognitoPin(): Boolean = pinSecurity.hasIncognitoPin()
     fun setIncognitoPin(pin: String) = pinSecurity.setIncognitoPin(pin)
