@@ -28,6 +28,7 @@ import com.example.ui.browser.TabWebCommand
 import com.example.ui.overlays.ComplianceTab
 import com.example.ui.overlays.SUPPORT_EMAIL_ADDRESS
 import com.example.vpn.DnsPacketCodec
+import com.example.vpn.VpnDohBootstrap
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -698,6 +699,24 @@ class ExampleRobolectricTest {
         assertEquals(17, replyPacket[9].toInt() and 0xFF)
         assertEquals(53, ((replyPacket[20].toInt() and 0xFF) shl 8) or (replyPacket[21].toInt() and 0xFF))
         assertEquals(54321, ((replyPacket[22].toInt() and 0xFF) shl 8) or (replyPacket[23].toInt() and 0xFF))
+
+        // SERVFAIL response preserves transaction ID and sets RCODE=2 (0x02) with ANCOUNT=0
+        val servfail = DnsPacketCodec.buildServfailDnsResponse(parsed.dnsPayload)
+        assertEquals(0x4A.toByte(), servfail[0])
+        assertEquals(0x1B.toByte(), servfail[1])
+        assertEquals(2, servfail[3].toInt() and 0x0F)
+        assertEquals(0, servfail[7].toInt() and 0xFF)
+
+        // Extract A-record bytes from sinkhole A response (must yield 0.0.0.0)
+        val extracted = DnsPacketCodec.extractARecordBytes(sinkholeA)
+        assertEquals(1, extracted.size)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0), extracted[0])
+
+        // DoH bootstrap hosts resolve statically without querying TUN DNS
+        assertTrue(VpnDohBootstrap.isDohBootstrapHost("dns.adguard-dns.com."))
+        assertTrue(VpnDohBootstrap.isDohBootstrapHost("DNS.GOOGLE"))
+        assertFalse(VpnDohBootstrap.isDohBootstrapHost("ads.doubleclick.net"))
+        assertEquals(listOf("94.140.14.14", "94.140.15.15"), VpnDohBootstrap.lookupBootstrapIps("dns.adguard-dns.com"))
     }
 
     @Test

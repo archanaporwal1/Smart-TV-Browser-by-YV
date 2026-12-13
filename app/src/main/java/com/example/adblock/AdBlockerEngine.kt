@@ -456,6 +456,15 @@ class AdBlockerEngine(private val context: Context) {
             })();
         """
 
+        const val COSMETIC_AD_HIDE_REMOVE_JS = """
+            (function() {
+              try {
+                var el = document.getElementById('__yv_ad_cosmetic_css');
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+              } catch(e) {}
+            })();
+        """
+
         const val WEB_DARK_FILTER_JS = """
             (function() {
               try {

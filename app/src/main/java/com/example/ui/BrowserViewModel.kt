@@ -1459,6 +1459,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun clearHistoryLastHour() {
         val since = System.currentTimeMillis() - 60L * 60L * 1000L
+        lastHistoryUrl = ""
         viewModelScope.launch {
             repository.clearHistorySince(since)
             showToast("Cleared history from the last hour")
@@ -1472,6 +1473,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             set(java.util.Calendar.SECOND, 0)
             set(java.util.Calendar.MILLISECOND, 0)
         }
+        lastHistoryUrl = ""
         viewModelScope.launch {
             repository.clearHistorySince(cal.timeInMillis)
             showToast("Cleared today's history")
@@ -1479,6 +1481,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun clearHistory() {
+        lastHistoryUrl = ""
         viewModelScope.launch {
             repository.clearHistory()
             showToast("All browsing history cleared")

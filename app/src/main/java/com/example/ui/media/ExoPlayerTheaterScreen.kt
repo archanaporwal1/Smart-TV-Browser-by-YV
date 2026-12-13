@@ -189,8 +189,11 @@ fun ExoPlayerTheaterScreen(
     LaunchedEffect(video.streamUrl, exoPlayer) {
         val player = exoPlayer ?: return@LaunchedEffect
         playbackError = null
+        positionMs = 0L
+        durationMs = 0L
         runCatching {
             player.setMediaItem(MediaItem.fromUri(video.streamUrl))
+            player.setPlaybackSpeed(playbackSpeed)
             player.prepare()
             player.playWhenReady = true
         }.onFailure {
@@ -515,11 +518,13 @@ fun ExoPlayerTheaterScreen(
                                 onClick = {
                                     playbackError = null
                                     runCatching {
+                                        exoPlayer.setPlaybackSpeed(playbackSpeed)
                                         exoPlayer.prepare()
                                         exoPlayer.playWhenReady = true
                                     }.onFailure {
                                         playbackError = it.localizedMessage ?: "Retry failed"
                                     }
+                                    resetAutoHide()
                                 },
                                 containerColor = ElectricCyan,
                                 contentColor = TheaterVoid,

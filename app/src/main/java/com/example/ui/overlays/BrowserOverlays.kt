@@ -784,21 +784,39 @@ fun VpnControlDialog(
                     borderWidth = 1.5.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .heightIn(min = 54.dp)
                         .testTag("vpn_region_${region.name.lowercase()}")
                 ) {
                     Row(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(region.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(region.dohHost, fontSize = 11.sp, color = LocalContentColor.current.copy(alpha = 0.65f))
+                            Text(
+                                text = region.label,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = region.dohHost,
+                                fontSize = 11.sp,
+                                color = LocalContentColor.current.copy(alpha = 0.65f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(region.pingHint, fontSize = 12.sp, color = LocalContentColor.current.copy(alpha = 0.82f))
+                        Text(
+                            text = region.pingHint,
+                            fontSize = 12.sp,
+                            color = LocalContentColor.current.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

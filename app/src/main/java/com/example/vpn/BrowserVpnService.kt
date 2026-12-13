@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,6 +34,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.UnknownHostException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -77,6 +79,7 @@ class BrowserVpnService : VpnService() {
             .readTimeout(2500, TimeUnit.MILLISECONDS)
             .writeTimeout(2500, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
+            .dns(ProtectedBootstrapDns())
             .socketFactory(ProtectedSocketFactory(this))
             .build()
     }
@@ -107,14 +110,14 @@ class BrowserVpnService : VpnService() {
                 val filterEnabled = intent.getBooleanExtra(EXTRA_DNS_FILTER_ENABLED, dnsFilterRef.get())
                 dnsFilterRef.set(filterEnabled)
                 publishStats(activeProviderRef.get())
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_CONNECT -> {
                 val provider = VpnRegion.fromId(intent.getStringExtra(EXTRA_REGION_ID))
                 val filterEnabled = intent.getBooleanExtra(EXTRA_DNS_FILTER_ENABLED, true)
                 dnsFilterRef.set(filterEnabled)
                 connectEncryptedDnsTunnel(provider, filterEnabled)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             else -> {
                 disconnectTunnel()
@@ -230,19 +233,28 @@ class BrowserVpnService : VpnService() {
         if (!isRunning.get()) return
         val provider = activeProviderRef.get()
         val filterEnabled = dnsFilterRef.get()
+        val isBootstrapHost = VpnDohBootstrap.isDohBootstrapHost(parsed.queryDomain)
 
-        val dnsReplyPayload: ByteArray = if (filterEnabled && adBlockerEngine.shouldBlockDnsDomain(parsed.queryDomain)) {
+        val dnsReplyPayload: ByteArray = if (!isBootstrapHost && filterEnabled && adBlockerEngine.shouldBlockDnsDomain(parsed.queryDomain)) {
             domainsBlockedCount.incrementAndGet()
             queriesSecuredCount.incrementAndGet()
             lastBlockedRef.set(parsed.queryDomain)
             DnsPacketCodec.buildSinkholeDnsResponse(parsed.dnsPayload, parsed.qType)
         } else {
             val startNs = System.nanoTime()
-            val upstream = resolveViaDohOrProtectedUdp(parsed.dnsPayload, provider) ?: return
-            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
-            lastLatencyRef.set(elapsedMs)
-            queriesSecuredCount.incrementAndGet()
-            upstream
+            val upstream = if (isBootstrapHost) {
+                resolveViaProtectedUdp(parsed.dnsPayload, provider)
+            } else {
+                resolveViaDohOrProtectedUdp(parsed.dnsPayload, provider)
+            }
+            if (upstream != null) {
+                val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt().coerceAtLeast(1)
+                lastLatencyRef.set(elapsedMs)
+                queriesSecuredCount.incrementAndGet()
+                upstream
+            } else {
+                DnsPacketCodec.buildServfailDnsResponse(parsed.dnsPayload)
+            }
         }
 
         if (dnsReplyPayload.isEmpty() || !isRunning.get()) return
@@ -281,6 +293,10 @@ class BrowserVpnService : VpnService() {
         if (dohBytes != null) return dohBytes
 
         // 2. Fallback: Protected UDP DNS to provider IP if DoH is unreachable (e.g., captive portal)
+        return resolveViaProtectedUdp(dnsQuery, provider)
+    }
+
+    private fun resolveViaProtectedUdp(dnsQuery: ByteArray, provider: VpnRegion): ByteArray? {
         return runCatching {
             DatagramSocket().use { socket ->
                 protect(socket)
@@ -370,9 +386,43 @@ class BrowserVpnService : VpnService() {
             .build()
     }
 
+    private inner class ProtectedBootstrapDns : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+            val bootstrapIps = VpnDohBootstrap.lookupBootstrapIps(hostname)
+            if (bootstrapIps.isNotEmpty()) {
+                return bootstrapIps.mapNotNull { ip -> runCatching { InetAddress.getByName(ip) }.getOrNull() }
+                    .ifEmpty { throw UnknownHostException("Unable to parse bootstrap IP for $hostname") }
+            }
+
+            val queryPayload = DnsPacketCodec.buildDnsQueryPayload(
+                txId = (System.nanoTime() and 0xFFFFL).toInt(),
+                domain = hostname,
+                qType = 1
+            )
+            val reply = resolveViaProtectedUdp(queryPayload, activeProviderRef.get())
+            val resolved = reply?.let { DnsPacketCodec.extractARecordBytes(it) }
+                ?.mapNotNull { rawIp -> runCatching { InetAddress.getByAddress(hostname, rawIp) }.getOrNull() }
+                .orEmpty()
+            if (resolved.isNotEmpty()) {
+                return resolved
+            }
+
+            return Dns.SYSTEM.lookup(hostname)
+        }
+    }
+
     private class ProtectedSocketFactory(
         private val vpnService: VpnService
     ) : SocketFactory() {
+
+        private fun resolveHostAddress(host: String?, port: Int): InetSocketAddress {
+            val bootstrapIp = VpnDohBootstrap.lookupBootstrapIps(host).firstOrNull()
+            return if (bootstrapIp != null) {
+                InetSocketAddress(InetAddress.getByName(bootstrapIp), port)
+            } else {
+                InetSocketAddress(host, port)
+            }
+        }
 
         override fun createSocket(): Socket {
             return Socket().also { vpnService.protect(it) }
@@ -380,7 +430,7 @@ class BrowserVpnService : VpnService() {
 
         override fun createSocket(host: String?, port: Int): Socket {
             val socket = createSocket()
-            socket.connect(InetSocketAddress(host, port), 2500)
+            socket.connect(resolveHostAddress(host, port), 2500)
             return socket
         }
 
@@ -394,7 +444,7 @@ class BrowserVpnService : VpnService() {
             if (localHost != null) {
                 socket.bind(InetSocketAddress(localHost, localPort))
             }
-            socket.connect(InetSocketAddress(host, port), 2500)
+            socket.connect(resolveHostAddress(host, port), 2500)
             return socket
         }
 

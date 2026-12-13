@@ -217,7 +217,6 @@ static.ads-twitter.com
 t.co
 pixel.facebook.com
 an.facebook.com
-connect.facebook.net
 bat.bing.com
 c.bing.com
 mc.yandex.ru
@@ -250,7 +249,6 @@ insights.hotjar.com
 mixpanel.com
 api.mixpanel.com
 api-js.mixpanel.com
-segment.io
 api.segment.io
 cdn.segment.com
 amplitude.com

@@ -409,6 +409,7 @@ fun LinkContextDialog(
                 .widthIn(max = 500.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(1.5.dp, ElectricCyan.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(20.dp)
                 .testTag("link_context_dialog"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -524,6 +525,7 @@ fun WebSafetyAlertScreen(
                 .widthIn(max = 560.dp)
                 .background(TheaterSurface, RoundedCornerShape(20.dp))
                 .border(2.dp, CoralDanger, RoundedCornerShape(20.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp)
                 .testTag("web_safety_alert"),
             verticalArrangement = Arrangement.spacedBy(14.dp)

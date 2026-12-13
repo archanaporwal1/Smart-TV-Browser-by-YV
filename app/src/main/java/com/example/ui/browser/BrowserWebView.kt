@@ -1,6 +1,7 @@
 package com.example.ui.browser
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.http.SslError
@@ -12,6 +13,7 @@ import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -700,7 +702,7 @@ fun MultiTabWebViewStage(
                     request: WebResourceRequest?
                 ): Boolean {
                     val rawUrl = request?.url?.toString().orEmpty()
-                    if (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://")) {
+                    if (!rawUrl.startsWith("http://", ignoreCase = true) && !rawUrl.startsWith("https://", ignoreCase = true)) {
                         return true
                     }
                     val targetHost = SmartOmniboxResolver.extractHost(rawUrl)
@@ -892,7 +894,14 @@ fun MultiTabWebViewStage(
         }
     }
 
-    LaunchedEffect(userAgentMode, secureModeEnabled, webDarkFilterEnabled) {
+    LaunchedEffect(
+        userAgentMode,
+        secureModeEnabled,
+        webDarkFilterEnabled,
+        adBlockerEnabled,
+        adBlockLevel,
+        cookieBannerBlockEnabled
+    ) {
         val filterJs = if (webDarkFilterEnabled) {
             AdBlockerEngine.WEB_DARK_FILTER_JS
         } else {
@@ -908,9 +917,20 @@ fun MultiTabWebViewStage(
                 } else {
                     WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 }
-                val isStreaming = AdBlockerEngine.isMediaStreamingHost(SmartOmniboxResolver.extractHost(wv.url))
+                val host = SmartOmniboxResolver.extractHost(wv.url)
+                val isStreaming = AdBlockerEngine.isMediaStreamingHost(host)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !secureModeEnabled || isStreaming)
                 wv.evaluateJavascript(filterJs, null)
+                val cosmeticJs = if (adBlockerEnabled) {
+                    adBlockerEngine.buildCosmeticAdHideJs(
+                        pageHost = host,
+                        blockCookieBanners = cookieBannerBlockEnabled,
+                        strictMode = adBlockLevel == AdBlockLevel.STRICT
+                    ).ifBlank { AdBlockerEngine.COSMETIC_AD_HIDE_REMOVE_JS }
+                } else {
+                    AdBlockerEngine.COSMETIC_AD_HIDE_REMOVE_JS
+                }
+                wv.evaluateJavascript(cosmeticJs, null)
             }
         }
     }
@@ -1327,11 +1347,17 @@ fun MultiTabWebViewStage(
         }
         if (composeKey != null) {
             if (fromWebView && isDown) {
-                // Reclaim focus from HTML input so cursor never sticks on search boxes
-                activeWebView?.evaluateJavascript(
-                    "if(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/i.test(document.activeElement.tagName)) document.activeElement.blur();",
-                    null
-                )
+                // Reclaim focus from HTML input/combobox and hide soft keyboard so cursor never sticks on search boxes
+                activeWebView?.let { wv ->
+                    wv.evaluateJavascript(
+                        "(function(){var a=document.activeElement;if(!a)return;var t=(a.tagName||'').toUpperCase();var r=(a.getAttribute&&a.getAttribute('role'))||'';if(t==='INPUT'||t==='TEXTAREA'||t==='SELECT'||a.isContentEditable||r==='combobox'||r==='searchbox'){a.blur();}})();",
+                        null
+                    )
+                    runCatching {
+                        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                        imm?.hideSoftInputFromWindow(wv.windowToken, 0)
+                    }
+                }
                 runCatching { cursorFocusRequester.requestFocus() }
             }
             if (isDown) startHold(composeKey) else stopHold(composeKey)

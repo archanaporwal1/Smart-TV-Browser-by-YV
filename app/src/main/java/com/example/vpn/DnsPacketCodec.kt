@@ -186,6 +186,84 @@ object DnsPacketCodec {
     }
 
     /**
+     * Constructs an immediate SERVFAIL (RCODE = 2) reply so clients fail fast rather than blocking
+     * when upstream DoH and fallback UDP DNS are unreachable.
+     */
+    fun buildServfailDnsResponse(queryPayload: ByteArray): ByteArray {
+        if (queryPayload.size < DNS_HEADER_LEN + 5) return ByteArray(0)
+        var pos = DNS_HEADER_LEN
+        while (pos < queryPayload.size) {
+            val len = queryPayload[pos].toInt() and 0xFF
+            pos++
+            if (len == 0) break
+            if ((len and 0xC0) == 0xC0) return ByteArray(0)
+            pos += len
+        }
+        val questionEnd = minOf(queryPayload.size, pos + 4)
+        val out = ByteArray(questionEnd)
+        System.arraycopy(queryPayload, 0, out, 0, questionEnd)
+        val rd = queryPayload[2].toInt() and 0x01
+        out[2] = (0x80 or rd).toByte()
+        out[3] = 0x82.toByte() // RA=1, RCODE=2 (SERVFAIL)
+        out[4] = 0
+        out[5] = 1
+        out[6] = 0
+        out[7] = 0
+        out[8] = 0
+        out[9] = 0
+        out[10] = 0
+        out[11] = 0
+        return out
+    }
+
+    /**
+     * Extracts IPv4 A-record bytes from a DNS response payload for bootstrap resolution.
+     */
+    fun extractARecordBytes(dnsResponse: ByteArray): List<ByteArray> {
+        if (dnsResponse.size < DNS_HEADER_LEN) return emptyList()
+        val qdCount = ((dnsResponse[4].toInt() and 0xFF) shl 8) or (dnsResponse[5].toInt() and 0xFF)
+        val anCount = ((dnsResponse[6].toInt() and 0xFF) shl 8) or (dnsResponse[7].toInt() and 0xFF)
+        if (anCount <= 0) return emptyList()
+
+        var pos = DNS_HEADER_LEN
+        repeat(qdCount) {
+            pos = skipDnsName(dnsResponse, pos) ?: return emptyList()
+            if (pos + 4 > dnsResponse.size) return emptyList()
+            pos += 4
+        }
+
+        val ips = ArrayList<ByteArray>(anCount)
+        repeat(anCount) {
+            pos = skipDnsName(dnsResponse, pos) ?: return ips
+            if (pos + 10 > dnsResponse.size) return ips
+            val type = ((dnsResponse[pos].toInt() and 0xFF) shl 8) or (dnsResponse[pos + 1].toInt() and 0xFF)
+            val rdLength = ((dnsResponse[pos + 8].toInt() and 0xFF) shl 8) or (dnsResponse[pos + 9].toInt() and 0xFF)
+            pos += 10
+            if (pos + rdLength > dnsResponse.size) return ips
+            if (type == 1 && rdLength == 4) {
+                ips.add(dnsResponse.copyOfRange(pos, pos + 4))
+            }
+            pos += rdLength
+        }
+        return ips
+    }
+
+    private fun skipDnsName(data: ByteArray, startPos: Int): Int? {
+        var pos = startPos
+        var guard = 0
+        while (pos < data.size && guard < 128) {
+            guard++
+            val len = data[pos].toInt() and 0xFF
+            if (len == 0) return pos + 1
+            if ((len and 0xC0) == 0xC0) {
+                return if (pos + 2 <= data.size) pos + 2 else null
+            }
+            pos += 1 + len
+        }
+        return null
+    }
+
+    /**
      * Wraps a DNS wire response inside a complete IPv4 + UDP packet addressed back to the client.
      */
     fun buildIpv4UdpResponse(
@@ -285,5 +363,24 @@ object DnsPacketCodec {
         }
         val result = (sum.inv() and 0xFFFFL).toInt()
         return if (result == 0) 0xFFFF else result
+    }
+}
+
+object VpnDohBootstrap {
+    private val hostToIps: Map<String, List<String>> = mapOf(
+        "dns.adguard-dns.com" to listOf("94.140.14.14", "94.140.15.15"),
+        "security.cloudflare-dns.com" to listOf("1.1.1.2", "1.0.0.2"),
+        "dns.quad9.net" to listOf("9.9.9.9", "149.112.112.112"),
+        "dns.google" to listOf("8.8.8.8", "8.8.4.4")
+    )
+
+    fun isDohBootstrapHost(host: String?): Boolean {
+        val clean = host?.trim()?.trimEnd('.')?.lowercase(Locale.ROOT).orEmpty()
+        return clean in hostToIps
+    }
+
+    fun lookupBootstrapIps(host: String?): List<String> {
+        val clean = host?.trim()?.trimEnd('.')?.lowercase(Locale.ROOT).orEmpty()
+        return hostToIps[clean].orEmpty()
     }
 }
